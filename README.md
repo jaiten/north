@@ -2,8 +2,10 @@
 
 North blocks everything you don't need to see, short-form videos, distracting
 sites and keywords, with schedules, daily limits, and an unlock you have to
-mean. Free forever: no account, no ads, no premium tier, no data leaving your
-browser.
+mean. Free forever: no account, no ads, no premium tier, no tracking. The only
+thing that ever leaves the browser is the version and days-installed count in
+the goodbye page's address, on uninstall, so the "why did you leave" answers
+can be grouped.
 
 ![brand](icons/icon128.png)
 

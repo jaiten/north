@@ -919,14 +919,33 @@ chrome.runtime.onInstalled.addListener(async details => {
   if (details.reason === "install") {
     chrome.tabs.create({ url: chrome.runtime.getURL("pages/options.html") + "#welcome" });
   }
-  // Uninstall friction: a goodbye page that shows what you're walking away from.
-  try { chrome.runtime.setUninstallURL("https://northfocus.app/goodbye.html"); } catch { /* ignore */ }
+  await updateUninstallUrl();
 });
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create("tick", { periodInMinutes: 1 }));
+chrome.runtime.onStartup.addListener(() => {
+  chrome.alarms.create("tick", { periodInMinutes: 1 });
+  updateUninstallUrl();
+});
+
+// The goodbye page asks why people leave. It's told two numbers, so answers
+// can be grouped: North's version, and how many days it was installed. No
+// settings, no sites, nothing else. The day count goes stale, so it's
+// refreshed on startup and whenever the date changes.
+let uninstallUrlDay = null;
+async function updateUninstallUrl() {
+  const today = dateKey();
+  if (uninstallUrlDay === today) return;
+  uninstallUrlDay = today;
+  const days = Math.max(0, calendarDaysSince((await getMeta()).installedAt));
+  const v = chrome.runtime.getManifest().version;
+  try {
+    chrome.runtime.setUninstallURL(`https://northfocus.app/goodbye.html?v=${encodeURIComponent(v)}&d=${days}`);
+  } catch { /* ignore */ }
+}
 
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name === "tick") {
     await flushTracking();
+    await updateUninstallUrl();
     // A pause that expired while the worker was asleep still has to be closed
     // out, so the tabs get swept even if the alarm never fired.
     const pause = await getPause();
