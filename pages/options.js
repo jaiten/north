@@ -289,6 +289,9 @@ function render() {
   $("opt-shorts").checked = S.shorts.enabled;
   $("opt-tiktok").checked = S.shorts.blockTikTokEntirely;
   $("opt-shorts-shared").checked = S.shorts.allowSharedLinks;
+  $("opt-shared-window").value = String(S.shorts.sharedWindowHours || 0);
+  $("row-shared-window").classList.toggle("dim", !S.shorts.allowSharedLinks);
+  $("opt-profiles").checked = !!S.profiles?.allow;
   $("opt-mo-instagram").checked = !!S.messagesOnly?.instagram;
   $("opt-mo-linkedin").checked = !!S.messagesOnly?.linkedin;
   $("opt-mo-facebook").checked = !!S.messagesOnly?.facebook;
@@ -742,6 +745,48 @@ bindToggle("opt-strict", () => S.strict.enabled, v => { S.strict.enabled = v; },
 $("opt-shorts-shared").addEventListener("change", async e => {
   S.shorts.allowSharedLinks = e.target.checked;
   await save();
+  render();
+});
+
+// The window is an allowance, so it runs the other way round from the
+// protections: widening it is the weakening and takes the challenge.
+const WINDOW_LABEL = { 0: "one at a time", 1: "the last hour", 6: "the last 6 hours",
+  24: "the last 24 hours", 72: "the last 3 days", 168: "the last 7 days" };
+$("opt-shared-window").addEventListener("change", async e => {
+  const v = Number(e.target.value);
+  const cur = Number(S.shorts.sharedWindowHours) || 0;
+  if (v === cur) return;
+  const commit = async () => {
+    S.shorts.sharedWindowHours = v;
+    await save();
+    render();
+    toast(v ? `Everything sent to you in ${WINDOW_LABEL[v]} opens. The popup lists what's waiting.`
+            : "Back to one item at a time.");
+  };
+  if (v > cur) {
+    e.target.value = String(cur); // snap back until the gate passes
+    gate(`Opening everything sent to you in ${WINDOW_LABEL[v]} lets more short videos through.`, commit);
+  } else {
+    await commit();
+  }
+});
+
+// Same shape: allowing profiles is the loosening; taking it away is free.
+$("opt-profiles").addEventListener("change", async e => {
+  const commit = async on => {
+    S.profiles = { ...(S.profiles || {}), allow: on };
+    await save();
+    render();
+  };
+  if (e.target.checked) {
+    e.target.checked = false;
+    gate("Profile pages show what people post, even with the posts themselves closed.", async () => {
+      await commit(true);
+      toast("Profiles open. Their reels, posts and stories still don't.");
+    });
+  } else {
+    await commit(false);
+  }
 });
 
 // YouTube / LinkedIn / Twitch cleanups are quality-of-life, no gate.
@@ -960,6 +1005,9 @@ function protectionScore(s) {
   score += Object.values(s.messagesOnly || {}).filter(Boolean).length * 2;
   if (s.strict?.enabled) score += 3;
   score += Math.min(5, (s.strict?.waitSeconds || 0) / 60);
+  // The allowances count against it, so an import can't open them ungated.
+  if (s.profiles?.allow) score -= 1;
+  if (Number(s.shorts?.sharedWindowHours) > 0) score -= 1;
   return score;
 }
 

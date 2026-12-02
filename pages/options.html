@@ -48,7 +48,7 @@
           </label>
           <span id="master-label">Protection on</span>
         </div>
-        <p class="version">Free for life. Yours to keep.<br><span>North v1.4</span></p>
+        <p class="version">Free for life. Yours to keep.<br><span>North v1.5</span></p>
       </div>
     </aside>
 
@@ -132,6 +132,17 @@
             <div><h3>Allow links people send me</h3><p>A short, reel or post opened from a DM, another app or a pasted link plays — just that one, for five minutes. Messages from different people each open on their own, so a busy inbox isn't one link and done; within a single conversation it's one item every ten minutes. Swiping to the next is still blocked, and an item you've already watched doesn't open twice.</p></div>
             <label class="switch"><input type="checkbox" id="opt-shorts-shared"><span class="track"></span></label>
           </div>
+          <div class="setting-row sub-row" id="row-shared-window">
+            <div><h3>What opens from your messages</h3><p>One at a time is the rule above. Or let everything people sent you recently open: every reel, short and post that arrived in a conversation inside the window plays, and the popup lists them. Anything older, and the next video in the feed, stays blocked. Widening the window takes the challenge; narrowing it is free.</p></div>
+            <select id="opt-shared-window" aria-label="Which shared items open">
+              <option value="0">One at a time</option>
+              <option value="1">Everything from the last hour</option>
+              <option value="6">Everything from the last 6 hours</option>
+              <option value="24">Everything from the last 24 hours</option>
+              <option value="72">Everything from the last 3 days</option>
+              <option value="168">Everything from the last 7 days</option>
+            </select>
+          </div>
         </div>
       </section>
 
@@ -144,7 +155,7 @@
           <h3 class="card-title">Messages only</h3>
           <p class="card-sub">Each site opens straight to your inbox. Everything else on it stops loading.</p>
           <div class="setting-row sub-row" style="border-top:none;margin-top:0;padding-top:6px">
-            <div><h3>Instagram <span class="undo-tag" id="tag-mo-instagram">Hard to undo</span></h3><p>DMs work fully. The feed, Explore, Reels and profiles are blocked.</p></div>
+            <div><h3>Instagram <span class="undo-tag" id="tag-mo-instagram">Hard to undo</span></h3><p>DMs work fully. The feed, Explore and Reels are blocked, and so are profiles unless you allow them below.</p></div>
             <label class="switch"><input type="checkbox" id="opt-mo-instagram"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
@@ -158,6 +169,16 @@
           <div class="setting-row sub-row">
             <div><h3>X / Twitter <span class="undo-tag" id="tag-mo-x">Hard to undo</span></h3><p>DMs stay open. The timeline, trends and quote-post threads are gone.</p></div>
             <label class="switch"><input type="checkbox" id="opt-mo-x"><span class="track"></span></label>
+          </div>
+        </div>
+
+        <div class="setting-card">
+          <div class="setting-row">
+            <div>
+              <h3>Let me view profiles <span class="undo-tag">Takes the challenge to turn on</span></h3>
+              <p>Open someone's page to see who they are: the bio, the counts, the grid of what they've posted. Their reels, posts and stories still don't open, and the Reels tab is gone. Covers the messages-only sites above, and TikTok account pages while TikTok is blocked. YouTube channel pages already open; their Shorts tab stays closed.</p>
+            </div>
+            <label class="switch"><input type="checkbox" id="opt-profiles"><span class="track"></span></label>
           </div>
         </div>
 

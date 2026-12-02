@@ -11,7 +11,8 @@
     strict: { enabled: true, waitSeconds: 10, challenge: "journal", maxUnlockMinutes: 15 },
     freeUndoUsed: {},
     buddy: { enabled: true, tone: "kind" },
-    shorts: { enabled: true, blockTikTokEntirely: true, allowSharedLinks: true },
+    shorts: { enabled: true, blockTikTokEntirely: true, allowSharedLinks: true, sharedWindowHours: 24 },
+    profiles: { allow: false },
     messagesOnly: { instagram: true, linkedin: false, facebook: false, x: true },
     linkedin: { tidyNav: true },
     twitch: { cleanHome: true },
@@ -57,6 +58,11 @@
     ],
     todayUsage: { "reddit.com": 14 * 60, "youtube.com": 38 * 60, "x.com": 6 * 60, "github.com": 95 * 60 },
     todayStats: allStats[dk(new Date())],
+    sentItems: [
+      { id: "C1", url: "https://www.instagram.com/reel/C1/", platform: "ig", ts: Date.now() - 40 * 60e3 },
+      { id: "C2", url: "https://www.youtube.com/shorts/abc", platform: "yt", ts: Date.now() - 5 * 3600e3 },
+      { id: "C3", url: "https://www.instagram.com/p/C3/", platform: "ig", ts: Date.now() - 20 * 3600e3 }
+    ],
     allStats
   };
 

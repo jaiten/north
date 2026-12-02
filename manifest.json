@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "North. Focus & Distraction Blocker",
   "short_name": "North",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Blocks everything you don't need to see: short videos, sites, keywords, schedules, daily limits, and an unlock you have to mean.",
   "permissions": [
     "storage",
@@ -77,6 +77,15 @@
       ],
       "js": ["content/pause-state.js", "content/news.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://www.instagram.com/*", "*://instagram.com/*",
+        "*://www.facebook.com/*", "*://www.messenger.com/*",
+        "*://x.com/*", "*://www.linkedin.com/*"
+      ],
+      "js": ["content/dm-items.js"],
+      "run_at": "document_idle"
     },
     {
       "matches": ["http://*/*", "https://*/*"],

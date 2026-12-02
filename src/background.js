@@ -21,8 +21,16 @@ const DEFAULT_SETTINGS = {
   shorts: {
     enabled: true,            // block ALL short-form content everywhere
     blockTikTokEntirely: true,
-    allowSharedLinks: true    // a single reel/short opened from outside the platform plays
+    allowSharedLinks: true,   // a single reel/short opened from outside the platform plays
+    // 0 = one item at a time (the per-conversation lane below). Otherwise every
+    // reel, short or post that arrived in a DM within the last N hours opens,
+    // for as long as it stays inside that window. Swiping still can't leave it.
+    sharedWindowHours: 0
   },
+  // Profile pages on sites that would otherwise block them (messages-only
+  // modes, TikTok when it's blocked as short video). The bio, the counts and the
+  // grid are visible; the reels and posts in it still don't open.
+  profiles: { allow: false },
   // Messages-only modes: DMs stay open, the feed disappears (user opts in)
   messagesOnly: { instagram: false, linkedin: false, facebook: false, x: false },
   // One-time free reversals, keyed by control id. A protection you switched on
@@ -105,6 +113,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.focus) cache.focus = changes.focus.newValue || null;
   if (changes.lockdown) cache.lockdown = changes.lockdown.newValue || null;
   if (changes.pause) cache.pause = changes.pause.newValue || null;
+  if (changes.sentItems) sentCache = changes.sentItems.newValue || {};
 });
 
 // ---------------------------------------------------------------------------
@@ -154,10 +163,18 @@ function isShortForm(url, settings) {
   const path = u.pathname.toLowerCase();
 
   if (host.endsWith("youtube.com") && path.startsWith("/shorts")) return true;
+  // A channel's Shorts tab is the same feed under a different address.
+  if (host.endsWith("youtube.com") && /^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/shorts/.test(path)) return true;
   if (host.endsWith("instagram.com") && (path.startsWith("/reels") || path.startsWith("/reel/"))) return true;
+  // Instagram also serves reels under the author's name: /natgeo/reel/<id>/.
+  if (host.endsWith("instagram.com") && /^\/[\w.]+\/reels?\//.test(path)) return true;
   if (host.endsWith("facebook.com") && (path.startsWith("/reel") || path.startsWith("/watch/reels"))) return true;
   if (host.endsWith("snapchat.com") && path.startsWith("/spotlight")) return true;
-  if (host.endsWith("tiktok.com") && settings.shorts.blockTikTokEntirely) return true;
+  if (host.endsWith("tiktok.com") && settings.shorts.blockTikTokEntirely) {
+    // With profiles allowed, an account's front page opens; its videos don't.
+    if (settings.profiles?.allow && /^\/@[\w.-]+\/?$/.test(u.pathname)) return false;
+    return true;
+  }
   return false;
 }
 
@@ -279,11 +296,12 @@ function shortFormItem(url) {
   if (host.endsWith("youtube.com") && (m = u.pathname.match(/^\/shorts\/([\w-]+)/))) {
     return { platform: "yt", id: m[1] };
   }
-  if (host.endsWith("instagram.com") && (m = u.pathname.match(/^\/reels?\/([\w-]+)/))) {
+  if (host.endsWith("instagram.com") && (m = u.pathname.match(/^\/(?:[\w.]+\/)?reels?\/([\w-]+)/))) {
     return { platform: "ig", id: m[1] };
   }
-  // Posts shared in Instagram DMs open as /p/<id>. Only legit from DMs.
-  if (host.endsWith("instagram.com") && (m = u.pathname.match(/^\/p\/([\w-]+)/))) {
+  // Posts shared in Instagram DMs open as /p/<id> (or /<author>/p/<id>). Only
+  // legit from DMs.
+  if (host.endsWith("instagram.com") && (m = u.pathname.match(/^\/(?:[\w.]+\/)?p\/([\w-]+)/))) {
     return { platform: "ig", id: m[1], dmOnlySource: true };
   }
   if (host.endsWith("facebook.com") && (m = u.pathname.match(/^\/reel\/([\w-]+)/))) {
@@ -294,10 +312,96 @@ function shortFormItem(url) {
 
 function rootDomain(host) { return host.split(".").slice(-2).join("."); }
 
+// ---------------------------------------------------------------------------
+// Sent-to-me log: the "everything from the last N hours" alternative to the
+// one-at-a-time lane. content/dm-items.js reads open DM conversations and
+// reports each reel/short/post link with the time it was sent, when the
+// conversation shows one. An item in this log, sent inside the window the user
+// picked, opens no matter how it's reached — from the thread, or from the
+// popup's list. Anything else falls through to the one-at-a-time rules.
+//
+// What we can't know, we don't assume. A link with no readable send time that
+// was already in the conversation when North first looked at it is history,
+// not news, so it's recorded as undated (ts 0) and never counts as recent. A
+// link that turns up below everything we've seen, while the thread is open, is
+// a message arriving now, so it's stamped now.
+// ---------------------------------------------------------------------------
+
+const SENT_KEEP_DAYS = 7;     // longest window offered in settings
+const SENT_MAX = 500;
+const SENT_WINDOWS = [0, 1, 6, 24, 72, 168]; // hours; 0 = one at a time
+
+let sentCache = null;
+async function getSentItems() {
+  if (!sentCache) {
+    const { sentItems = {} } = await chrome.storage.local.get("sentItems");
+    sentCache = sentItems; // itemId -> { ts, url, thread, platform, seen }
+  }
+  return sentCache;
+}
+
+function sharedWindowMs(settings) {
+  const h = Number(settings.shorts?.sharedWindowHours) || 0;
+  return SENT_WINDOWS.includes(h) ? h * 3600e3 : 0;
+}
+
+async function recordSentItems(pageUrl, items) {
+  const thread = dmThreadOf(pageUrl);
+  if (!thread || !Array.isArray(items)) return 0;
+  const sent = await getSentItems();
+  const now = Date.now();
+  let changed = 0;
+  for (const raw of items.slice(0, 200)) {
+    const item = shortFormItem(String(raw?.url || ""));
+    if (!item) continue;
+    // A send time can't be in the future, and a garbage one counts as unknown.
+    let ts = Number(raw.ts) || 0;
+    if (ts > now) ts = now;
+    if (ts < 0) ts = 0;
+    const prev = sent[item.id];
+    // First good timestamp wins: later sightings can't make an old item new.
+    if (prev && (prev.ts || !ts)) continue;
+    sent[item.id] = { ts, url: String(raw.url).slice(0, 300), thread, platform: item.platform, seen: prev?.seen || now };
+    changed++;
+  }
+  if (!changed) return 0;
+  const cutoff = now - SENT_KEEP_DAYS * 86400e3;
+  for (const [id, v] of Object.entries(sent)) {
+    if ((v.ts || v.seen) < cutoff) delete sent[id];
+  }
+  const ids = Object.keys(sent);
+  if (ids.length > SENT_MAX) {
+    ids.sort((a, b) => (sent[a].ts || sent[a].seen) - (sent[b].ts || sent[b].seen))
+      .slice(0, ids.length - SENT_MAX).forEach(id => delete sent[id]);
+  }
+  await chrome.storage.local.set({ sentItems: sent });
+  return changed;
+}
+
+/** Items sent inside the user's window, newest first — the popup's list. */
+async function recentSentItems(settings) {
+  const win = sharedWindowMs(settings);
+  if (!win) return [];
+  const sent = await getSentItems();
+  const since = Date.now() - win;
+  return Object.entries(sent)
+    .filter(([, v]) => v.ts && v.ts >= since)
+    .sort((a, b) => b[1].ts - a[1].ts)
+    .map(([id, v]) => ({ id, ...v }));
+}
+
 async function sharePassAllows(tabId, url, settings) {
   if (!settings.shorts.allowSharedLinks || tabId == null) return false;
   const item = shortFormItem(url);
   if (!item) return false;
+
+  // "Everything sent to me lately": a dated DM item inside the window opens.
+  const win = sharedWindowMs(settings);
+  if (win) {
+    const hit = (await getSentItems())[item.id];
+    if (hit?.ts) return hit.ts >= Date.now() - win;
+    // Undated (or never seen in a conversation): the one-at-a-time rules below.
+  }
 
   const pass = await getPassState();
 
@@ -383,6 +487,49 @@ const MESSAGES_ONLY = {
   }
 };
 
+// Profile pages, per site: the account's front page and its follower lists —
+// never its posts, reels, stories, or activity feed. First path segments that
+// belong to the site itself, not to a person, are listed so "/explore" can't
+// pass for a username.
+const PROFILE_RESERVED = {
+  instagram: new Set(["explore", "reels", "reel", "p", "tv", "stories", "direct", "accounts",
+    "about", "legal", "developer", "challenge", "emails", "web", "api", "graphql", "ajax",
+    "static", "login", "logout", "create", "your_activity", "notifications", "session",
+    "privacy", "terms", "help", "lite", "nametag", "oauth", "directory", "topics", "ar", "sitemap"]),
+  x: new Set(["home", "explore", "notifications", "messages", "i", "search", "settings",
+    "compose", "login", "logout", "signup", "tos", "privacy", "jobs", "communities", "lists",
+    "bookmarks", "premium", "verified-orgs", "account", "hashtag", "intent", "share", "topics"]),
+  facebook: new Set(["watch", "reel", "reels", "groups", "marketplace", "gaming", "events",
+    "pages", "friends", "stories", "notifications", "bookmarks", "saved", "memories", "search",
+    "photo", "photo.php", "video", "videos", "live", "news", "feeds", "messages", "settings",
+    "help", "login", "policies", "privacy", "ads", "business", "fundraisers", "jobs", "home.php",
+    "story.php", "permalink.php", "share", "sharer", "sharer.php", "dialog", "l.php", "hashtag",
+    "places", "games", "menu", "people", "media", "dating", "weather"])
+};
+
+function isProfilePath(key, u) {
+  const path = u.pathname;
+  const seg = path.split("/").filter(Boolean);
+  switch (key) {
+    case "instagram":
+      return /^[a-z0-9._]{1,30}$/i.test(seg[0] || "") && !PROFILE_RESERVED.instagram.has(seg[0].toLowerCase()) &&
+        (seg.length === 1 || (seg.length === 2 && ["followers", "following"].includes(seg[1])));
+    case "x":
+      return /^\w{1,15}$/.test(seg[0] || "") && !PROFILE_RESERVED.x.has(seg[0].toLowerCase()) &&
+        (seg.length === 1 || (seg.length === 2 && ["followers", "following", "verified_followers"].includes(seg[1])));
+    case "facebook":
+      if (path === "/profile.php") return u.searchParams.has("id") && !u.searchParams.has("sk");
+      return seg.length === 1 && /^[a-z0-9.]{2,50}$/i.test(seg[0]) && !PROFILE_RESERVED.facebook.has(seg[0].toLowerCase());
+    case "linkedin":
+      // A person or a company page, plus the profile's own detail overlays.
+      // Not /recent-activity: that's a feed with a name on it.
+      return /^\/(in|company)\/[^/]+\/?$/.test(path) ||
+        /^\/in\/[^/]+\/(details|overlay)\//.test(path) ||
+        /^\/company\/[^/]+\/(about|people|jobs)\/?$/.test(path);
+  }
+  return false;
+}
+
 function messagesOnlyVerdict(url, settings) {
   let u;
   try { u = new URL(url); } catch { return null; }
@@ -392,7 +539,10 @@ function messagesOnlyVerdict(url, settings) {
     if (host !== site.host && !host.endsWith("." + site.host)) continue;
     const path = u.pathname;
     if (path === "/" || path === "") return { redirect: site.home };
-    if (site.allow.some(p => path.startsWith(p))) return null; // allowed
+    // Whole path segments only: "/i" is X's settings area, not every handle
+    // that happens to start with an i.
+    if (site.allow.some(p => path === p || path.startsWith(p + "/"))) return null; // allowed
+    if (settings.profiles?.allow && isProfilePath(key, u)) return null;
     return { block: true, site: site.host, home: site.home };
   }
   return null;
@@ -971,6 +1121,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           journal,
           todayUsage: usage[key] || {},
           todayStats: stats[key] || { blocks: {}, focusMinutes: 0, unlocks: 0 },
+          sentItems: await recentSentItems(settings),
           allStats: stats
         });
         break;
@@ -1050,6 +1201,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           tabNav.set(sender.tab.id, nav);
         }
         sendResponse({ ok: true });
+        break;
+      }
+      case "dmItems": {
+        // From content/dm-items.js. The conversation is taken from the tab's
+        // own address, never from the message, and only DM pages may report.
+        const n = sender.tab?.url ? await recordSentItems(sender.tab.url, msg.items) : 0;
+        sendResponse({ ok: true, recorded: n });
         break;
       }
       case "getUsageFor": {

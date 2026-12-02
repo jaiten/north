@@ -56,6 +56,22 @@ browser.
   own DOM isn't trustworthy for a permission check, so "one per conversation,
   never the same item twice" is the honest approximation.
 
+- **Or open everything sent lately**: a setting under Short videos swaps the
+  one-at-a-time rule for a window (the last hour, 6 hours, a day, 3 days or a
+  week). Every reel, short or post that arrived in a DM inside the window
+  opens, and the popup lists them under "Sent to you". `content/dm-items.js`
+  reads the send time from the conversation's own timestamps; a link with no
+  readable time that was already there when the thread opened counts as
+  history, and one that appears below everything seen while the thread is open
+  counts as arriving now. Widening the window takes the challenge.
+
+### 👤 Profiles, without the reels
+- An optional switch under Social media opens profile pages on the
+  messages-only sites, and TikTok account pages while TikTok is blocked: bio,
+  counts and the grid show, but posts, reels, stories and the Reels tab stay
+  closed. YouTube channel Shorts tabs are blocked as short video. Turning it on
+  takes the challenge; turning it off is free.
+
 ### 🔞 Adult content: blocked for everyone
 - A built-in list of known adult sites, blocked outright by domain. There is
   no keyword or page-title matching, so ordinary pages (Google Docs, say)
@@ -130,7 +146,8 @@ src/background.js      Rules engine: navigation guard, schedules, limits,
 content/youtube.js     Shorts removal, sidebar/feed/related/comments hiding,
                        automatic theatre mode when related videos are hidden,
                        keyword and topic video filtering
-content/instagram.js   Messages-only UI stripping
+content/instagram.js   Messages-only UI stripping, non-clickable profile grid
+content/dm-items.js    Reads DM threads for shared reels and their send times
 content/linkedin.js    Home + My Network nav hiding
 content/twitch.js      Calm homepage and recommendation stripping
 content/global.js      Page-title keyword reporting + nudge toasts

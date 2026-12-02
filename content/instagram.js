@@ -31,12 +31,33 @@
       display: none !important;
     }`;
 
+  // Profiles allowed: the header, bio and grid show, but nothing in the grid
+  // opens — post and reel tiles stay as pictures you can see and can't click,
+  // and the Reels and Tagged tabs go. The background worker blocks those
+  // addresses too, so this is the visible half of the rule, not all of it.
+  const PROFILE_CSS = `
+    main a[href*="/p/"], main a[href*="/reel/"] {
+      pointer-events: none !important;
+      cursor: default !important;
+    }
+    main a[href$="/reels/"], main a[href$="/tagged/"] {
+      display: none !important;
+    }`;
+
+  const RESERVED = /^\/(explore|reels?|p|tv|stories|direct|accounts|about|legal|developer|challenge|emails|web|api|graphql|ajax|static|login|logout|create|your_activity|notifications|session|privacy|terms|help|lite|nametag|oauth|directory|topics|ar|sitemap)(\/|$)/i;
+  const onProfile = () =>
+    /^\/[\w.]{1,30}\/?((followers|following)\/?)?$/.test(location.pathname) && !RESERVED.test(location.pathname);
+
   function apply() {
     document.getElementById("north-ig-style")?.remove();
     if (!settings?.enabled || window.northPaused?.()) return;
     let css = "";
-    if (settings.messagesOnly?.instagram) css += DM_ONLY_CSS;
+    const profile = settings.profiles?.allow && onProfile();
+    // On a profile the grid tiles are /p/ links; messages-only mode would hide
+    // them all, so that one selector sits out while a profile is open.
+    if (settings.messagesOnly?.instagram) css += profile ? DM_ONLY_CSS.replace('a[href^="/p/"], ', "") : DM_ONLY_CSS;
     else if (settings.shorts?.enabled) css += REELS_ONLY_CSS;
+    if (profile) css += PROFILE_CSS;
     if (!css) return;
     const style = document.createElement("style");
     style.id = "north-ig-style";
@@ -49,6 +70,11 @@
   // allowed /direct path. A fresh load kills the stale modal and puts the
   // current URL back through the rules.
   window.addEventListener("pageshow", e => { if (e.persisted) location.reload(); });
+
+  // Instagram is a single-page app: going from the inbox to a profile doesn't
+  // reload, so the profile rules are re-applied when the address changes.
+  let path = location.pathname;
+  setInterval(() => { if (location.pathname !== path) { path = location.pathname; apply(); } }, 500);
 
   chrome.storage.local.get("settings", ({ settings: s }) => {
     settings = s || {};

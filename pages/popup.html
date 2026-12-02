@@ -33,6 +33,7 @@
         <input type="number" id="focus-custom" min="1" max="480" placeholder="min" aria-label="Custom session length in minutes">
       </div>
       <button class="btn primary full" id="btn-focus">Start focusing <span aria-hidden="true">↗</span></button>
+      <p class="focus-empty hidden" id="focus-empty">Your blocklist is empty, so a session would only hold short videos. <button id="btn-add-sites">Add sites first</button></p>
     </div>
     <div id="focus-active" class="hidden">
       <p class="eyebrow">Focus session</p>
@@ -41,6 +42,12 @@
       <p class="dim">Everything on your list is sealed until the timer ends.</p>
       <button class="btn ghost full small" id="btn-end-focus">End early (takes the challenge)</button>
     </div>
+  </section>
+
+  <!-- What people sent you, inside the window you chose in settings -->
+  <section class="card sent-card hidden" id="sent-card" aria-label="Sent to you">
+    <div class="section-label"><h3>Sent to you</h3><span id="sent-window"></span></div>
+    <ul class="sent-list" id="sent-list"></ul>
   </section>
 
   <!-- Today -->

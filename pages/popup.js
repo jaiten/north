@@ -37,9 +37,58 @@ async function load() {
       <div class="usage-bar"><div class="usage-fill" style="width:${Math.max(4, (secs / max) * 100)}%"></div></div>
     </div>`).join("") || `<p class="dim" style="margin:0">No browsing tracked yet today.</p>`;
 
+  // A focus session only seals the sites on the list. With none, say so.
+  $("focus-empty").classList.toggle("hidden", (s.sites || []).length > 0);
+
+  renderSent();
+
   // Focus state
   renderFocus();
   renderPause();
+}
+
+// ---------------------------------------------------------------------------
+// Sent to you: everything that arrived in a DM inside the user's window.
+// ---------------------------------------------------------------------------
+
+const PLATFORM = { ig: "Instagram", yt: "YouTube", fb: "Facebook" };
+const ITEM_KIND = { ig: "reel", yt: "short", fb: "reel" };
+
+function ago(ts) {
+  const m = Math.max(1, Math.round((Date.now() - ts) / 60e3));
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  return h < 48 ? `${h}h ago` : `${Math.round(h / 24)}d ago`;
+}
+
+function renderSent() {
+  const hours = Number(dash.settings.shorts?.sharedWindowHours) || 0;
+  const items = dash.sentItems || [];
+  const on = hours > 0 && dash.settings.shorts?.allowSharedLinks;
+  $("sent-card").classList.toggle("hidden", !on);
+  if (!on) return;
+  $("sent-window").textContent = hours <= 24 ? `Last ${hours}h` : `Last ${hours / 24} days`;
+  const list = $("sent-list");
+  list.textContent = "";
+  if (!items.length) {
+    const li = document.createElement("li");
+    li.className = "dim";
+    li.textContent = "Nothing yet. Open a conversation and what people sent you shows up here.";
+    list.appendChild(li);
+    return;
+  }
+  for (const it of items.slice(0, 30)) {
+    const li = document.createElement("li");
+    const b = document.createElement("button");
+    b.textContent = `${PLATFORM[it.platform] || "Link"} ${it.url.includes("/p/") ? "post" : ITEM_KIND[it.platform] || "video"}`;
+    b.title = it.url;
+    b.addEventListener("click", () => { chrome.tabs.create({ url: it.url }); window.close(); });
+    const when = document.createElement("span");
+    when.className = "when";
+    when.textContent = ago(it.ts);
+    li.append(b, when);
+    list.appendChild(li);
+  }
 }
 
 function renderFocus() {
@@ -199,6 +248,7 @@ $("toggle-enabled").addEventListener("change", async e => {
 });
 
 $("btn-options").addEventListener("click", () => chrome.runtime.openOptionsPage());
+$("btn-add-sites").addEventListener("click", () => chrome.runtime.openOptionsPage());
 
 // Suggest Incognito coverage — the blocks should hold everywhere.
 try {
