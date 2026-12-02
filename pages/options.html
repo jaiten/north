@@ -55,6 +55,17 @@
     <main class="content">
       <header class="workspace-header"><span>Your attention, on your terms.</span><span class="privacy-note"><i aria-hidden="true"></i> Stored on this device</span></header>
 
+      <!-- Without site access North can't see a single page, so nothing is
+           blocked. Firefox installs it that way; Chrome does when site
+           access is set to "On click". -->
+      <div class="banner hidden" id="access-banner">
+        <div>
+          <strong>North can't see the sites you visit, so nothing is being blocked.</strong>
+          Give it access to all sites. It only checks addresses and page titles against your rules, on this device.
+        </div>
+        <button class="btn small primary" id="btn-access">Allow site access</button>
+      </div>
+
       <div class="banner hidden" id="incognito-banner">
         <div>
           <strong>North isn't covering Incognito windows.</strong>
@@ -119,13 +130,13 @@
         <div class="setting-card">
           <div class="setting-row">
             <div>
-              <h3>Block all short videos <span class="undo-tag">Hard to undo</span></h3>
+              <h3>Block all short videos <span class="undo-tag">Pause to undo</span></h3>
               <p>YouTube Shorts, Instagram Reels, Facebook Reels and Snapchat Spotlight — hidden in feeds and unreachable by URL. <strong>Never unlockable.</strong></p>
             </div>
             <label class="switch"><input type="checkbox" id="opt-shorts"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
-            <div><h3>Treat TikTok as short videos <span class="undo-tag">Hard to undo</span></h3><p>Blocks tiktok.com entirely.</p></div>
+            <div><h3>Treat TikTok as short videos <span class="undo-tag">Pause to undo</span></h3><p>Blocks tiktok.com entirely.</p></div>
             <label class="switch"><input type="checkbox" id="opt-tiktok"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
@@ -155,19 +166,19 @@
           <h3 class="card-title">Messages only</h3>
           <p class="card-sub">Each site opens straight to your inbox. Everything else on it stops loading.</p>
           <div class="setting-row sub-row" style="border-top:none;margin-top:0;padding-top:6px">
-            <div><h3>Instagram <span class="undo-tag" id="tag-mo-instagram">Hard to undo</span></h3><p>DMs work fully. The feed, Explore and Reels are blocked, and so are profiles unless you allow them below.</p></div>
+            <div><h3>Instagram <span class="undo-tag" id="tag-mo-instagram">Pause to undo</span></h3><p>DMs work fully. The feed, Explore and Reels are blocked, and so are profiles unless you allow them below.</p></div>
             <label class="switch"><input type="checkbox" id="opt-mo-instagram"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
-            <div><h3>LinkedIn <span class="undo-tag" id="tag-mo-linkedin">Hard to undo</span></h3><p>Messages and job listings stay. The feed goes.</p></div>
+            <div><h3>LinkedIn <span class="undo-tag" id="tag-mo-linkedin">Pause to undo</span></h3><p>Messages and job listings stay. The feed goes.</p></div>
             <label class="switch"><input type="checkbox" id="opt-mo-linkedin"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
-            <div><h3>Facebook <span class="undo-tag" id="tag-mo-facebook">Hard to undo</span></h3><p>facebook.com/messages works; the rest doesn't. messenger.com is never touched.</p></div>
+            <div><h3>Facebook <span class="undo-tag" id="tag-mo-facebook">Pause to undo</span></h3><p>facebook.com/messages works; the rest doesn't. messenger.com is never touched.</p></div>
             <label class="switch"><input type="checkbox" id="opt-mo-facebook"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
-            <div><h3>X / Twitter <span class="undo-tag" id="tag-mo-x">Hard to undo</span></h3><p>DMs stay open. The timeline, trends and quote-post threads are gone.</p></div>
+            <div><h3>X / Twitter <span class="undo-tag" id="tag-mo-x">Pause to undo</span></h3><p>DMs stay open. The timeline, trends and quote-post threads are gone.</p></div>
             <label class="switch"><input type="checkbox" id="opt-mo-x"><span class="track"></span></label>
           </div>
         </div>
@@ -175,7 +186,7 @@
         <div class="setting-card">
           <div class="setting-row">
             <div>
-              <h3>Let me view profiles <span class="undo-tag">Takes the challenge to turn on</span></h3>
+              <h3>Let me view profiles <span class="undo-tag">Pause to turn on</span></h3>
               <p>Open someone's page to see who they are: the bio, the counts, the grid of what they've posted. Their reels, posts and stories still don't open, and the Reels tab is gone. Covers the messages-only sites above, and TikTok account pages while TikTok is blocked. YouTube channel pages already open; their Shorts tab stays closed.</p>
             </div>
             <label class="switch"><input type="checkbox" id="opt-profiles"><span class="track"></span></label>
@@ -310,10 +321,10 @@
       <!-- ================= Strictness ================= -->
       <section class="section" id="sec-strict">
         <h1>Pause with <em>intention.</em></h1>
-        <p class="lede">The friction that makes North work. Weakening any protection takes a wait and a typed challenge; you'll see a "hard to undo" tag wherever that applies.</p>
+        <p class="lede">The friction that makes North work. Loosening a protection asks for a short wait and a few honest words first; a "pause to undo" tag marks where that applies.</p>
         <div class="setting-card">
           <div class="setting-row">
-            <div><h3>Strict mode <span class="undo-tag">Hard to undo</span></h3><p>Disabling protection, removing sites, raising limits and turning this off all require the challenge.</p></div>
+            <div><h3>Strict mode <span class="undo-tag">Pause to undo</span></h3><p>Disabling protection, removing sites, raising limits and turning this off all require the challenge.</p></div>
             <label class="switch"><input type="checkbox" id="opt-strict"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
@@ -559,10 +570,10 @@
       <div id="wel-step-protect" class="hidden">
       <p class="eyebrow">Step 2 of 2</p>
       <h2>Welcome to <em>your own time.</em></h2>
-      <p class="sub" style="text-align:left" id="wel-protect-sub">Now the protections that hold everywhere. You can change them later, though weakening them takes a little work. That's deliberate.</p>
+      <p class="sub" style="text-align:left" id="wel-protect-sub">Now the protections that hold everywhere. You can change any of them later; loosening one just asks for a short pause first.</p>
       <label class="welcome-opt">
         <input type="checkbox" id="wel-shorts" checked>
-        <div><strong>Block all short videos <span class="undo-tag">Hard to undo</span></strong><span>Shorts, Reels, TikTok and Spotlight, as one category.</span></div>
+        <div><strong>Block all short videos <span class="undo-tag">Pause to undo</span></strong><span>Shorts, Reels, TikTok and Spotlight, as one category. A friend's link still plays.</span></div>
       </label>
       <label class="welcome-opt locked">
         <input type="checkbox" checked disabled>
@@ -570,16 +581,16 @@
       </label>
       <label class="welcome-opt">
         <input type="checkbox" id="wel-ig">
-        <div><strong>Instagram: messages only <span class="undo-tag free-tag">One free undo</span></strong><span>Keep DMs; close the feed, Explore and Reels. You can switch this one back off once for free.</span></div>
+        <div><strong>Instagram: messages only <span class="undo-tag free-tag">One free undo</span></strong><span>Keep DMs; close the feed, Explore and Reels. If it isn't for you, switch it off once, no wait.</span></div>
       </label>
       <label class="welcome-opt">
         <input type="checkbox" id="wel-strict" checked>
-        <div><strong>Strict mode <span class="undo-tag">Hard to undo</span></strong><span>Weakening any protection takes a wait of <span id="wel-strict-wait">60 seconds</span>, then a typed challenge.</span></div>
+        <div><strong>Strict mode <span class="undo-tag">Pause to undo</span></strong><span>Before anything gets looser, North asks you to wait <span id="wel-strict-wait">60 seconds</span> and say why. Most urges pass in the wait; real reasons don't.</span></div>
       </label>
       <div class="welcome-wait" id="wel-wait-row">
         <div>
           <strong>How long should that wait be?</strong>
-          <span>Setting it now is free. Shortening it later takes the challenge.</span>
+          <span>Pick what feels right. You can change it later.</span>
         </div>
         <div class="range-field">
           <span class="range-value" id="wel-wait-value">60 seconds</span>
@@ -595,7 +606,7 @@
           <button class="chip" data-wtheme="dark" id="wel-dark">Dark</button>
         </div>
       </div>
-      <p class="hint" style="margin:4px 0 0">"Hard to undo" means exactly that: switching it off later takes the wait plus the challenge. Unticking a box here, right now, is still free.</p>
+      <p class="hint" style="margin:4px 0 0">Nothing here is permanent. "Pause to undo" means switching it off later asks for the wait first, so it's a decision, not a reflex. Anything you untick now is free.</p>
       <div class="actions row">
         <button class="btn ghost" id="wel-back">Back</button>
         <button class="btn primary" id="wel-apply">Start with these</button>

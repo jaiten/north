@@ -162,14 +162,15 @@ function isShortForm(url, settings) {
   const host = u.hostname.replace(/^www\.|^m\./, "");
   const path = u.pathname.toLowerCase();
 
-  if (host.endsWith("youtube.com") && path.startsWith("/shorts")) return true;
+  if (host.endsWith("youtube.com") && /^\/shorts(\/|$)/.test(path)) return true;
   // A channel's Shorts tab is the same feed under a different address.
   if (host.endsWith("youtube.com") && /^\/(@[^/]+|channel\/[^/]+|c\/[^/]+|user\/[^/]+)\/shorts/.test(path)) return true;
-  if (host.endsWith("instagram.com") && (path.startsWith("/reels") || path.startsWith("/reel/"))) return true;
+  // Whole segments: /reels and /reel/<id>, not an account called "reelsmith".
+  if (host.endsWith("instagram.com") && /^\/reels?(\/|$)/.test(path)) return true;
   // Instagram also serves reels under the author's name: /natgeo/reel/<id>/.
   if (host.endsWith("instagram.com") && /^\/[\w.]+\/reels?\//.test(path)) return true;
-  if (host.endsWith("facebook.com") && (path.startsWith("/reel") || path.startsWith("/watch/reels"))) return true;
-  if (host.endsWith("snapchat.com") && path.startsWith("/spotlight")) return true;
+  if (host.endsWith("facebook.com") && /^\/(reels?|watch\/reels)(\/|$)/.test(path)) return true;
+  if (host.endsWith("snapchat.com") && /^\/spotlight(\/|$)/.test(path)) return true;
   if (host.endsWith("tiktok.com") && settings.shorts.blockTikTokEntirely) {
     // With profiles allowed, an account's front page opens; its videos don't.
     if (settings.profiles?.allow && /^\/@[\w.-]+\/?$/.test(u.pathname)) return false;

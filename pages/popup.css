@@ -77,3 +77,5 @@ footer .dim { margin: 0; font-size: 11px; }
 .sent-list li { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 11px; border-top: 1px solid var(--line); }
 .sent-list li:first-child { border-top: 0; }
 .sent-list .when { color: var(--text-faint); white-space: nowrap; font-size: 10px; }
+.incog.access { color: var(--danger); font-weight: 500; }
+.incog.access.top { border-top: 0; border-bottom: 1px solid var(--line); padding: 12px 0; }

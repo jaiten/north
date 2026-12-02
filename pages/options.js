@@ -314,7 +314,7 @@ function render() {
     const tag = $("tag-" + elId.replace(/^opt-/, ""));
     if (!tag) continue;
     const free = freeUndoAvailable(elId);
-    tag.textContent = free ? "One free undo" : "Hard to undo";
+    tag.textContent = free ? "One free undo" : "Pause to undo";
     tag.classList.toggle("free-tag", free);
   }
 
@@ -1073,6 +1073,25 @@ function checkIncognito() {
   } catch { /* not available outside the extension */ }
 }
 
+const ALL_SITES = { origins: ["<all_urls>"] };
+
+function checkSiteAccess() {
+  try {
+    chrome.permissions.contains(ALL_SITES, ok => $("access-banner").classList.toggle("hidden", !!ok));
+  } catch { /* preview environment */ }
+}
+
+$("btn-access").addEventListener("click", () => {
+  // Has to run straight from the click: the browser only shows the prompt
+  // for a user gesture.
+  chrome.permissions.request(ALL_SITES, granted => {
+    checkSiteAccess();
+    toast(granted ? "Site access on. Your rules apply from the next page you open."
+                  : "Still no site access. Until it's allowed, North can't block anything.");
+  });
+});
+try { chrome.permissions.onAdded.addListener(checkSiteAccess); chrome.permissions.onRemoved.addListener(checkSiteAccess); } catch {}
+
 $("btn-incognito").addEventListener("click", () => {
   chrome.tabs.create({ url: "chrome://extensions/?id=" + chrome.runtime.id });
 });
@@ -1265,8 +1284,8 @@ function welStep(n) {
   const picked = welPicked();
   $("wel-protect-sub").textContent = picked.length
     ? `${picked.length === 1 ? picked[0] : picked.length + " sites"} will be blocked ${
-        { always: "at all times", limit: "after 30 minutes a day", schedule: "on weekdays, 9 to 5" }[welMode]}. Now the protections that hold everywhere. Weakening them later takes a little work. That's deliberate.`
-    : "No sites yet. You can add them any time from the Sites tab. Now the protections that hold everywhere. Weakening them later takes a little work. That's deliberate.";
+        { always: "at all times", limit: "after 30 minutes a day", schedule: "on weekdays, 9 to 5" }[welMode]}. Now the protections that hold everywhere. You can change any of them later; loosening one just asks for a short pause first.`
+    : "No sites yet. You can add them any time from the Sites tab. Now the protections that hold everywhere. You can change any of them later; loosening one just asks for a short pause first.";
 }
 
 $("wel-next").addEventListener("click", () => {
@@ -1318,3 +1337,4 @@ $("wel-apply").addEventListener("click", async () => {
 
 load();
 checkIncognito();
+checkSiteAccess();

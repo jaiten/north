@@ -22,7 +22,7 @@ browser.
   future self about why you need the site. No pasting, no keyboard mash. A
   typed reflection sentence or a multiplication can be stacked on top.
 - Misclicks are cheap: protective toggles get a 10s free undo, fresh site adds
-  get 30s, and "hard to undo" tags show exactly which settings cost a challenge.
+  get 30s, and "pause to undo" tags show exactly which settings cost a challenge.
 - The four messages-only modes additionally carry **one free reversal each**,
   with no timer and no expiry, because they're the protections people accept
   before they know what they do. The pass is spent the first time it's used and

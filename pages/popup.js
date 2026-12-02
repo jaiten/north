@@ -41,6 +41,7 @@ async function load() {
   $("focus-empty").classList.toggle("hidden", (s.sites || []).length > 0);
 
   renderSent();
+  showAccess();
 
   // Focus state
   renderFocus();
@@ -256,6 +257,23 @@ try {
     $("incog-banner").classList.toggle("hidden", !!allowed);
   });
 } catch { /* preview environment */ }
+// Without site access the switch can be on and still block nothing; the
+// status line says so rather than "Protection on".
+let noAccess = false;
+function showAccess() {
+  $("access-banner").classList.toggle("hidden", !noAccess);
+  if (noAccess) {
+    $("status-tag").textContent = "Not blocking: no site access";
+    $("status-tag").classList.add("off");
+  }
+}
+try {
+  chrome.permissions.contains({ origins: ["<all_urls>"] }, ok => { noAccess = !ok; showAccess(); });
+} catch { /* preview environment */ }
+$("access-fix").addEventListener("click", () => {
+  // The prompt can close the popup; the settings page shows the result.
+  chrome.permissions.request({ origins: ["<all_urls>"] }, () => load());
+});
 $("incog-fix").addEventListener("click", () => {
   chrome.tabs.create({ url: "chrome://extensions/?id=" + chrome.runtime.id });
 });

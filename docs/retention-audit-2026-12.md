@@ -42,14 +42,14 @@ the findings below are cases where normal, healthy use runs into that friction.
   opens with "What pulls you away?": pick sites, choose always / 30 min a day /
   weekdays 9–5, then the protections. Skipping is allowed but deliberate.
 
-### 3. Onboarding sells fear before value *(not changed)*
+### 3. Onboarding sells fear before value *(fixed in 1.5)*
 - The welcome screen says "Hard to undo" five times. Its first decision is how
   long to be locked out, and it ends with "weakening them takes a little work.
   That's deliberate." No site gets blocked during onboarding, so the first
   thing a user learns is how hard North will be to escape.
-- Suggestion: lead with the payoff ("Pick 2–3 sites"), turn strict mode on but
-  quietly, and introduce the challenge the first time it's needed instead of
-  up front. Consider defaulting the wait to 30 seconds rather than 60.
+- 1.5 leads with the payoff (step 1 picks sites), and the tags now read
+  "Pause to undo" with copy that says nothing is permanent. Still worth
+  trying: a 30-second default wait instead of 60.
 
 ### 4. Leaks make North look flimsy *(fixed in 1.5)*
 - `youtube.com/@channel/shorts` loaded the Shorts feed. Now blocked.
@@ -69,13 +69,14 @@ the findings below are cases where normal, healthy use runs into that friction.
   Sunday notification ("You skipped the feed 41 times this week, about 5
   hours"). Both stay on-device, so the privacy promise holds.
 
-### 6. Firefox may silently do nothing *(not changed, check first)*
+### 6. Without site access North silently does nothing *(fixed in 1.5)*
 - The README notes that Firefox treats host permissions as optional. Nothing
   in the code calls `permissions.request`, so on Firefox North installs, shows
   its UI, and blocks nothing until the user finds about:addons. If North is
   listed on AMO, this alone could explain near-total churn there.
-- Suggestion: on load, check `chrome.permissions.contains({ origins: ["<all_urls>"] })`
-  and show a one-click grant banner when it's false.
+- The same happens in Chrome when site access is set to "On click".
+- 1.5 checks access on the settings page and in the popup, says plainly that
+  nothing is being blocked, and offers a one-click "Allow site access".
 
 ### 7. You can't see why people leave *(not changed)*
 - The goodbye page links to a feedback form, which is good. But "Tell me why
@@ -94,6 +95,9 @@ the findings below are cases where normal, healthy use runs into that friction.
 | Profiles blocked in messages-only | "Let me view profiles": the profile page opens, the grid can't be clicked, the Reels tab is hidden |
 | Focus with an empty list does nothing | Onboarding starts by picking sites; popup warns if the list is still empty |
 | YouTube channel Shorts tab, `/<user>/reel/` URLs, X `/i` prefix leak | Blocked / fixed |
+| Accounts like `instagram.com/reelsmith` blocked as short video | Paths matched by whole segment |
+| No site access means no blocking, silently | Banner and popup warning with one-click grant |
+| "Hard to undo" fear in onboarding | "Pause to undo", softer copy |
 
 ## Known limits of the 1.5 changes
 - Send times are read from text in the conversation. The parser understands
