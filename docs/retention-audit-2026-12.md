@@ -32,15 +32,15 @@ the findings below are cases where normal, healthy use runs into that friction.
 - 1.5 adds a time window for shared items and an optional profiles switch (see
   the README).
 
-### 2. Focus sessions do nothing for new users *(warning added in 1.5)*
+### 2. Focus sessions do nothing for new users *(fixed in 1.5)*
 - Probe: start a 25-minute focus session with an empty blocklist, then open
   reddit.com: it loads.
 - Nothing is blocked until the user adds sites, and the popup's main action is
   "Start focusing". A new user who presses the biggest button and sees no
   effect concludes North doesn't work.
-- 1.5 shows "Your blocklist is empty…" under the button. Better still: during
-  onboarding, ask "Which sites pull you in?" with the preset chips, so nobody
-  leaves the welcome screen with an empty list.
+- 1.5 shows "Your blocklist is empty…" under the button, and onboarding now
+  opens with "What pulls you away?": pick sites, choose always / 30 min a day /
+  weekdays 9–5, then the protections. Skipping is allowed but deliberate.
 
 ### 3. Onboarding sells fear before value *(not changed)*
 - The welcome screen says "Hard to undo" five times. Its first decision is how
@@ -92,7 +92,7 @@ the findings below are cases where normal, healthy use runs into that friction.
 |---|---|
 | Friends' reels: one per thread per 10 min | Optional window: everything sent in the last 1h / 6h / 24h / 3d / 7d opens; listed in the popup |
 | Profiles blocked in messages-only | "Let me view profiles": the profile page opens, the grid can't be clicked, the Reels tab is hidden |
-| Focus with an empty list does nothing | Popup warns and links to add sites |
+| Focus with an empty list does nothing | Onboarding starts by picking sites; popup warns if the list is still empty |
 | YouTube channel Shorts tab, `/<user>/reel/` URLs, X `/i` prefix leak | Blocked / fixed |
 
 ## Known limits of the 1.5 changes

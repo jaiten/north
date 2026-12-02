@@ -520,9 +520,46 @@
   <!-- Welcome / onboarding modal -->
   <div class="modal-backdrop hidden" id="welcome-backdrop">
     <div class="modal wide">
-      <p class="eyebrow">A little less feed. A little more life.</p>
+      <!-- Step 1: the sites. North does nothing until something is on the list,
+           so nobody leaves onboarding with an empty one by accident. -->
+      <div id="wel-step-sites">
+      <p class="eyebrow">Step 1 of 2</p>
+      <h2>What pulls you <em>away?</em></h2>
+      <p class="sub" style="text-align:left">Pick the sites that take more of your day than you meant to give them. This is what North will hold for you.</p>
+      <div class="wel-picks" id="wel-picks" role="group" aria-label="Sites to block">
+        <button class="chip" data-site="reddit.com" aria-pressed="false">Reddit</button>
+        <button class="chip" data-site="youtube.com" aria-pressed="false">YouTube</button>
+        <button class="chip" data-site="x.com" aria-pressed="false">X / Twitter</button>
+        <button class="chip" data-site="facebook.com" aria-pressed="false">Facebook</button>
+        <button class="chip" data-site="twitch.tv" aria-pressed="false">Twitch</button>
+        <button class="chip" data-site="netflix.com" aria-pressed="false">Netflix</button>
+        <button class="chip" data-site="snapchat.com" aria-pressed="false">Snapchat</button>
+        <button class="chip" data-site="roblox.com" aria-pressed="false">Roblox</button>
+      </div>
+      <div class="add-row wel-add">
+        <input type="text" id="wel-site-input" placeholder="Another site, e.g. news.ycombinator.com" aria-label="Add another site">
+        <button class="btn ghost" id="wel-site-add">Add</button>
+      </div>
+      <p class="hint" style="margin:0 0 6px">Instagram and TikTok come on the next step: Instagram can keep its messages, and TikTok is covered by short videos.</p>
+      <div class="welcome-theme">
+        <span>Block them</span>
+        <div class="seg" id="wel-mode" role="group" aria-label="How to block the sites you picked">
+          <button class="chip selected" data-mode="always">Always</button>
+          <button class="chip" data-mode="limit">30 min a day</button>
+          <button class="chip" data-mode="schedule">Weekdays 9–5</button>
+        </div>
+      </div>
+      <p class="error hidden" id="wel-site-error"></p>
+      <div class="actions row">
+        <button class="btn ghost" id="wel-skip">Skip for now</button>
+        <button class="btn primary" id="wel-next">Next</button>
+      </div>
+      </div>
+
+      <div id="wel-step-protect" class="hidden">
+      <p class="eyebrow">Step 2 of 2</p>
       <h2>Welcome to <em>your own time.</em></h2>
-      <p class="sub" style="text-align:left">Nothing is blocked until you choose it. Pick your starting protections — you can change them later, though weakening them takes a little work. That's deliberate.</p>
+      <p class="sub" style="text-align:left" id="wel-protect-sub">Now the protections that hold everywhere. You can change them later, though weakening them takes a little work. That's deliberate.</p>
       <label class="welcome-opt">
         <input type="checkbox" id="wel-shorts" checked>
         <div><strong>Block all short videos <span class="undo-tag">Hard to undo</span></strong><span>Shorts, Reels, TikTok and Spotlight, as one category.</span></div>
@@ -560,7 +597,9 @@
       </div>
       <p class="hint" style="margin:4px 0 0">"Hard to undo" means exactly that: switching it off later takes the wait plus the challenge. Unticking a box here, right now, is still free.</p>
       <div class="actions row">
+        <button class="btn ghost" id="wel-back">Back</button>
         <button class="btn primary" id="wel-apply">Start with these</button>
+      </div>
       </div>
     </div>
   </div>

@@ -448,7 +448,7 @@ $("btn-add-site").addEventListener("click", () => { addSite($("add-site-input").
 $("add-site-input").addEventListener("keydown", e => {
   if (e.key === "Enter") { addSite(e.target.value); e.target.value = ""; }
 });
-document.querySelectorAll(".chip[data-site]").forEach(c =>
+document.querySelectorAll(".presets .chip[data-site]").forEach(c =>
   c.addEventListener("click", () => addSite(c.dataset.site)));
 
 // ---------------------------------------------------------------------------
@@ -653,6 +653,7 @@ $("yt-topic-input").addEventListener("keydown", e => { if (e.key === "Enter") ad
 // After that, off means the wait + challenge — and we say so up front.
 const TOGGLE_GRACE_MS = 10000;
 const SITE_GRACE_MS = 30000;
+const WELCOME_GRACE_MS = 5 * 60e3;
 const graceUntil = {}; // toggle elId / "site:<id>" -> timestamp
 
 // A second, longer-lived allowance: some protections get exactly one free
@@ -1146,6 +1147,7 @@ function handleHash() {
     setWelcomeTheme(S.theme || "light");
     $("wel-wait").value = String(S.strict.waitSeconds || 60);
     paintWelcomeWait(Number($("wel-wait").value));
+    welStep(1);
     $("welcome-backdrop").classList.remove("hidden");
     return;
   }
@@ -1206,7 +1208,98 @@ $("wel-wait").addEventListener("input", e => paintWelcomeWait(Number(e.target.va
 $("wel-strict").addEventListener("change", e =>
   $("wel-wait-row").classList.toggle("dim", !e.target.checked));
 
+// --- Onboarding step 1: pick sites -----------------------------------------
+// Nothing is saved until "Start with these", so picking and un-picking here is
+// free and silent. A custom site the user types becomes a chip like the rest.
+
+function welPicked() {
+  return [...document.querySelectorAll("#wel-picks .chip.selected")].map(c => c.dataset.site);
+}
+
+function welToggle(chip, on = !chip.classList.contains("selected")) {
+  chip.classList.toggle("selected", on);
+  chip.setAttribute("aria-pressed", String(on));
+  $("wel-site-error").classList.add("hidden");
+}
+
+function bindWelChip(chip) { chip.addEventListener("click", () => welToggle(chip)); }
+document.querySelectorAll("#wel-picks .chip").forEach(bindWelChip);
+
+function welAddCustom() {
+  const raw = $("wel-site-input").value;
+  if (!raw.trim()) return;
+  const p = normalizeSite(raw);
+  const err = $("wel-site-error");
+  if (!p) { err.textContent = "That doesn't look like a site. Try something like reddit.com."; err.classList.remove("hidden"); return; }
+  if (/(^|\.)(instagram|tiktok)\.com$/.test(p)) {
+    err.textContent = "Instagram and TikTok are on the next step.";
+    err.classList.remove("hidden");
+    $("wel-site-input").value = "";
+    return;
+  }
+  const existing = document.querySelector(`#wel-picks .chip[data-site="${CSS.escape(p)}"]`);
+  if (existing) welToggle(existing, true);
+  else {
+    const chip = document.createElement("button");
+    chip.className = "chip";
+    chip.dataset.site = p;
+    chip.textContent = p;
+    $("wel-picks").appendChild(chip);
+    bindWelChip(chip);
+    welToggle(chip, true);
+  }
+  $("wel-site-input").value = "";
+}
+$("wel-site-add").addEventListener("click", welAddCustom);
+$("wel-site-input").addEventListener("keydown", e => { if (e.key === "Enter") welAddCustom(); });
+
+let welMode = "always";
+document.querySelectorAll("#wel-mode .chip").forEach(c => c.addEventListener("click", () => {
+  welMode = c.dataset.mode;
+  document.querySelectorAll("#wel-mode .chip").forEach(x => x.classList.toggle("selected", x === c));
+}));
+
+function welStep(n) {
+  $("wel-step-sites").classList.toggle("hidden", n !== 1);
+  $("wel-step-protect").classList.toggle("hidden", n !== 2);
+  const picked = welPicked();
+  $("wel-protect-sub").textContent = picked.length
+    ? `${picked.length === 1 ? picked[0] : picked.length + " sites"} will be blocked ${
+        { always: "at all times", limit: "after 30 minutes a day", schedule: "on weekdays, 9 to 5" }[welMode]}. Now the protections that hold everywhere. Weakening them later takes a little work. That's deliberate.`
+    : "No sites yet. You can add them any time from the Sites tab. Now the protections that hold everywhere. Weakening them later takes a little work. That's deliberate.";
+}
+
+$("wel-next").addEventListener("click", () => {
+  welAddCustom(); // a typed-but-not-added site still counts
+  if (!welPicked().length) {
+    $("wel-site-error").textContent = "Pick at least one, or skip for now. Until something is on the list, focus sessions have nothing to hold.";
+    $("wel-site-error").classList.remove("hidden");
+    return;
+  }
+  welStep(2);
+});
+$("wel-skip").addEventListener("click", () => {
+  document.querySelectorAll("#wel-picks .chip.selected").forEach(c => welToggle(c, false));
+  welStep(2);
+});
+$("wel-back").addEventListener("click", () => welStep(1));
+
 $("wel-apply").addEventListener("click", async () => {
+  // Step 1's picks become real rules, with the mode chosen there.
+  const picked = welPicked().filter(p => !S.sites.some(s => s.pattern === p));
+  picked.forEach((pattern, i) => {
+    const id = "s_" + (Date.now() + i).toString(36);
+    // Fresh off the welcome screen, nobody knows yet whether "always" was
+    // right. Editing or removing these is free for the first few minutes.
+    graceUntil["site:" + id] = Date.now() + WELCOME_GRACE_MS;
+    S.sites.push({
+      id,
+      pattern,
+      mode: welMode,
+      schedule: welMode === "schedule" ? [{ days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" }] : [],
+      limitMins: 30
+    });
+  });
   S.shorts.enabled = $("wel-shorts").checked;
   S.messagesOnly.instagram = $("wel-ig").checked;
   S.strict.enabled = $("wel-strict").checked;
@@ -1215,8 +1308,12 @@ $("wel-apply").addEventListener("click", async () => {
   await save();
   render();
   $("welcome-backdrop").classList.add("hidden");
-  toast("Good start. Now add the sites that pull you in.");
-  $("add-site-input").focus();
+  if (picked.length) {
+    toast(`You're set. ${picked.length} ${picked.length === 1 ? "site is" : "sites are"} on your list. Changing or removing ${picked.length === 1 ? "it" : "them"} is free for the next five minutes.`);
+  } else {
+    toast("Good start. Add the sites that pull you in whenever you're ready.");
+    $("add-site-input").focus();
+  }
 });
 
 load();

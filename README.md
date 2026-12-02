@@ -109,7 +109,10 @@ browser.
 1. Open `chrome://extensions` (or `about:debugging` in Firefox)
 2. Enable **Developer mode**
 3. Click **Load unpacked** and select this folder. The settings page opens
-   automatically.
+   automatically, on a two-step welcome: first the sites that pull you in (with
+   always, 30 minutes a day, or weekdays 9–5), then the protections that hold
+   everywhere. Sites picked there can be edited or removed free for five
+   minutes.
 4. Pin North to the toolbar and **allow it in Incognito** so the blocks hold
    everywhere.
 
