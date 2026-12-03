@@ -52,6 +52,23 @@
       if (!input.hasAttribute('aria-label') && !input.hasAttribute('aria-labelledby')) input.setAttribute('aria-labelledby', heading.id);
     });
   });
+  // A whole setting row toggles its switch, so nobody has to aim for the
+  // little track. Clicks on the row's own controls and links keep their
+  // behaviour, and a drag that selects text isn't taken as a click.
+  const ROW_SKIP = 'a, button, input, select, textarea, label, summary, .mac-select, .mac-menu';
+  document.querySelectorAll('.setting-row, .master-toggle, body > footer').forEach(row => {
+    const inputs = row.querySelectorAll('.switch input[type="checkbox"]');
+    if (inputs.length !== 1) return;
+    const input = inputs[0];
+    row.classList.add('row-toggle');
+    row.addEventListener('click', event => {
+      if (event.target.closest(ROW_SKIP)) return;
+      if (input.disabled || row.classList.contains('dim')) return;
+      if (String(getSelection?.() || '').trim()) return;
+      input.click();
+    });
+  });
+
   document.querySelectorAll('.more-presets summary').forEach(summary => {
     summary.setAttribute('aria-label', 'More site suggestions');
   });
