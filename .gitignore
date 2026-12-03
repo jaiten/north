@@ -4,3 +4,6 @@
 store-screenshots/
 store-ad-screenshots/
 store-promo-tiles/
+
+# Packaged extension for store upload
+*.zip
