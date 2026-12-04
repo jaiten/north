@@ -1,17 +1,6 @@
 // North — DM item reader
-// Only runs while "open everything sent in the last N hours" is on. Inside an
-// open DM conversation it finds links to reels, shorts and posts, works out
-// when each was sent, and reports them to the background worker, which keeps
-// the "sent to me" log the share pass checks against.
-//
-// A send time comes from the conversation's own timestamps: a <time> element,
-// or a short line of text that reads as a date or time ("Today 3:42 PM",
-// "Yesterday", "Mon 9:10", "Nov 28, 2026", "3h"), taken from the nearest one
-// above the link. When there is none, the only safe guess is position: links
-// already on the page when the thread first opened are history (undated, so
-// never "recent"), and links that appear below everything seen so far while
-// the thread is open are arriving now. Scrolling up loads older messages
-// above, so they stay undated.
+// Reads dated links and media cards from an open conversation while the
+// recent-shares window is on. Links without a readable send time stay locked.
 
 (() => {
   const MONTH = { jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3,
@@ -37,11 +26,13 @@
     if (!raw) return null;
     let t = String(raw).trim().toLowerCase().replace(/\s+/g, " ");
     if (t.length < 2 || t.length > 48) return null;
-    t = t.replace(/^(sent|seen|delivered|edited|received)\s+/, "").replace(/[•·]/g, " ").trim();
+    t = t.replace(/^(sent|received)(?: at)?\s+/, "").replace(/[•·]/g, " ").trim();
 
     if (t === "now" || t === "just now") return now;
     let m = t.match(/^(\d{1,3})\s*([a-z]+)( ago)?$/);
     if (m && UNIT_MS[m[2]]) return now - Number(m[1]) * UNIT_MS[m[2]];
+    m = t.match(/^an? (\w+) ago$/);
+    if (m && UNIT_MS[m[1]]) return now - UNIT_MS[m[1]];
 
     let rest = t;
     const take = re => { const r = rest.match(re); if (r) rest = rest.replace(r[0], " "); return r; };
@@ -54,6 +45,7 @@
       hh = Number(tm[1]);
       mm = hasMin ? Number(tm[2]) : 0;
       const ap = hasMin ? tm[3] : tm[2];
+      if (ap && (hh < 1 || hh > 12)) return null;
       if (ap) { if (hh === 12) hh = 0; if (ap === "p") hh += 12; }
       if (hh > 23 || mm > 59) return null;
     }
@@ -78,9 +70,9 @@
       } else {
         const wd = take(WEEKDAY_RE);
         if (wd) {
-          // Weekday names stand for the last seven days, today excluded.
+          // A weekday with a time can be today if that time has passed.
           let back = (d.getDay() - WEEKDAY[wd[1]] + 7) % 7;
-          if (back === 0) back = 7;
+          if (back === 0 && (hh === null || hh * 60 + mm > d.getHours() * 60 + d.getMinutes())) back = 7;
           d.setDate(d.getDate() - back);
           dated = true;
         }
@@ -94,7 +86,10 @@
     d.setHours(hh ?? 0, hh === null ? 0 : mm);
     let ts = d.getTime();
     // A bare "9:40 PM" later than now is from yesterday.
-    if (!dated && ts > now) ts -= 86400e3;
+    if (!dated && ts > now) {
+      d.setDate(d.getDate() - 1);
+      ts = d.getTime();
+    }
     if (ts > now + 60e3) return null;
     return Math.min(ts, now);
   }
@@ -117,92 +112,174 @@
     return null;
   }
 
-  // Broad on purpose; the background worker decides what's really an item.
-  const ITEM_HOSTS = /(^|\.)(instagram|youtube|facebook|tiktok)\.com$/;
-  const ITEM_PATH = /\/(reels?|p|shorts|video)\/[\w-]+/;
+  // The worker checks exact item routes. Look for URLs on links, linked
+  // previews and media cards with a URL exposed on their button.
+  const LINKS = "a[href], [data-href], [data-url]";
+  const ITEM_HOSTS = /(^|\.)(instagram|youtube|facebook)\.com$/;
+  const IG_ITEM = /^\/(?:[\w.]+\/)?(?:reels?|p|tv)\/(?!audio\/?$|related\/?$|trending\/?$)[\w-]+\/?$/;
+  const IG_STORY = /^\/stories\/(?!highlights\/)[\w.]+\/\d+\/?$/;
+  const ITEM_PATH = /^\/(?:reel|shorts)\/[\w-]+\/?$/;
+  const MESSAGE_ROW = '[data-message-id], [data-testid="message-row"], [role="row"]';
+  const OUTGOING = '[data-message-direction="outgoing"], [data-is-outgoing="true"], [aria-label="You sent" i], [aria-label^="You sent " i]';
+  const NON_TIMESTAMP = `${LINKS}, button, [role="button"], [contenteditable], [data-testid="message-text"], ${OUTGOING}`;
+  const DATED = "time, [data-timestamp], [data-message-timestamp]";
+  const CHROME = 'nav, header, [role="navigation"], [role="complementary"]';
 
-  function itemHref(a) {
+  function itemHref(el) {
+    const raw = el.getAttribute("href") || el.getAttribute("data-href") || el.getAttribute("data-url");
+    if (!raw) return null;
     try {
-      const u = new URL(a.href, location.href);
-      return ITEM_HOSTS.test(u.hostname) && ITEM_PATH.test(u.pathname) ? u.origin + u.pathname : null;
+      let u = new URL(raw, location.href);
+      if ((u.hostname === "l.instagram.com" && u.pathname === "/") ||
+          (/^(l|lm)\.facebook\.com$/.test(u.hostname) && u.pathname === "/l.php")) {
+        u = new URL(u.searchParams.get("u"));
+      }
+      if (!/^https?:$/.test(u.protocol) || !ITEM_HOSTS.test(u.hostname)) return null;
+      const path = u.pathname;
+      const isItem = /(^|\.)instagram\.com$/.test(u.hostname)
+        ? IG_ITEM.test(path) || IG_STORY.test(path)
+        : ITEM_PATH.test(path);
+      return isItem ? u.origin + path : null;
     } catch { return null; }
   }
 
+  function readTime(node, now) {
+    const raw = node.getAttribute("datetime") || node.getAttribute("data-message-timestamp") ||
+      node.getAttribute("data-timestamp");
+    if (raw) {
+      const ts = /^\d{10}(?:\d{3})?$/.test(raw)
+        ? Number(raw) * (raw.length === 10 ? 1000 : 1)
+        : /^\d{4}-\d{2}-\d{2}/.test(raw) ? Date.parse(raw) : NaN;
+      if (Number.isFinite(ts)) return ts <= now ? ts : null;
+    }
+    return readableStamp(node, node.getAttribute("title") || node.textContent, now);
+  }
+
   const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-
-  // --- Reading a thread -----------------------------------------------------------
-
+  const readStamps = new WeakMap();
   let active = false;
   let thread = null;
-  let known = new Set();       // hrefs seen in this thread since it opened
-  let lastLink = null;         // the lowest link seen so far; null until the first
-  let reported = new Map();    // href -> ts last sent to the background
+  let reported = new Map();
 
-  function stampsIn(root) {
+  function readableStamp(node, raw, now) {
+    const ts = parseStamp(raw, now);
+    if (ts === null) return null;
+    // Re-reading "5m ago" during a re-render must never refresh the same
+    // timestamp. A newly rendered message has its own timestamp element.
+    const previous = readStamps.get(node);
+    if (previous?.raw === raw) return previous.ts;
+    readStamps.set(node, { raw, ts });
+    return ts;
+  }
+
+  function stampsIn(root, now) {
     const out = [];
-    for (const el of root.querySelectorAll("time[datetime]")) {
-      const ts = Date.parse(el.getAttribute("datetime"));
-      if (ts) out.push({ node: el, ts: Math.min(ts, Date.now()) });
+    for (const el of root.querySelectorAll(DATED)) {
+      if (el.closest(`${NON_TIMESTAMP}, ${CHROME}`)) continue;
+      const ts = readTime(el, now);
+      if (ts) out.push({ node: el, ts });
     }
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walk.nextNode(); n; n = walk.nextNode()) {
-      const s = n.nodeValue;
-      if (!s || s.length > 48 || !/\d|day/i.test(s)) continue;
-      if (n.parentElement?.closest("time[datetime]")) continue;
-      const ts = parseStamp(s);
+      const raw = n.nodeValue?.trim();
+      const parent = n.parentElement;
+      if (!raw || raw.length > 48 || parent?.closest(`${DATED}, ${NON_TIMESTAMP}, ${CHROME}`)) continue;
+      // A group timestamp is a standalone label. Ignore isolated date words
+      // surrounded by other text, such as a date mentioned inside a message.
+      if (parent?.textContent.trim() !== raw) continue;
+      const ts = readableStamp(n, raw, now);
       if (ts) out.push({ node: n, ts });
     }
     return out;
   }
 
-  function scan() {
+  async function scan(clickedUrl = null) {
     const key = threadKey();
     if (key !== thread) {
       thread = key;
-      known = new Set();
-      lastLink = null;
       reported = new Map();
     }
     if (!active || !thread) return;
 
-    const root = document.querySelector('[role="main"]') || document.body;
+    const root = document.querySelector('main, [role="main"]') || document.body;
     if (!root) return;
     const links = [];
-    for (const a of root.querySelectorAll("a[href]")) {
-      const href = itemHref(a);
-      if (href) links.push({ node: a, href });
+    for (const node of root.querySelectorAll(LINKS)) {
+      if (node.closest(`${CHROME}, ${OUTGOING}`) || node.closest(MESSAGE_ROW)?.querySelector(OUTGOING)) continue;
+      const href = itemHref(node);
+      if (href) links.push({ node, href });
     }
     if (!links.length) return;
-    // The first scan that finds links sets the baseline. A thread can still be
-    // rendering then, so this errs towards "history", never towards "new".
-    const firstLook = lastLink === null;
 
-    // Walk links and timestamps together in page order; each link takes the
-    // last timestamp above it.
-    const marks = [...stampsIn(root).map(s => ({ ...s, stamp: true })), ...links];
+    const now = Date.now();
+    const stamps = stampsIn(root, now);
+    const rowStamps = new Map();
+    const marks = [...stamps, ...links];
+    for (const { node, ts } of stamps) {
+      const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      const row = el?.closest(MESSAGE_ROW);
+      if (row) rowStamps.set(row, ts);
+    }
     marks.sort((a, b) => a.node === b.node ? 0 : before(a.node, b.node) ? -1 : 1);
 
-    const prevLast = lastLink && lastLink.isConnected ? lastLink : null;
-    const batch = [];
+    const batch = new Map();
     let stampTs = 0;
-    for (const m of marks) {
-      if (m.stamp) { stampTs = m.ts; continue; }
-      let ts = stampTs;
-      if (!ts && !known.has(m.href)) {
-        // No timestamp to read. New below everything seen: arriving now.
-        // Anything else (first look, or older history loaded above): unknown.
-        ts = !firstLook && prevLast && before(prevLast, m.node) ? Date.now() : 0;
+    for (const { node, href, ts } of marks) {
+      if (ts) {
+        stampTs = ts;
+        continue;
       }
-      known.add(m.href);
-      const had = reported.get(m.href);
-      if (had === undefined || (!had && ts)) {
-        reported.set(m.href, ts);
-        batch.push({ url: m.href, ts });
+      const sentAt = rowStamps.get(node.closest(MESSAGE_ROW)) || stampTs;
+      if (sentAt && sentAt > (reported.get(href) || 0) && sentAt > (batch.get(href) || 0)) {
+        batch.set(href, sentAt);
       }
     }
-    lastLink = links[links.length - 1].node;
-    if (batch.length) chrome.runtime.sendMessage({ type: "dmItems", items: batch }).catch(() => {});
+    if (!batch.size) return;
+    // Put the clicked item last so that it is included even in a long thread.
+    if (batch.has(clickedUrl)) {
+      const ts = batch.get(clickedUrl);
+      batch.delete(clickedUrl);
+      batch.set(clickedUrl, ts);
+    }
+    const items = Array.from(batch, ([url, ts]) => ({ url, ts })).slice(-500);
+    const threadReports = reported;
+    try {
+      const result = await chrome.runtime.sendMessage({ type: "dmItems", items });
+      if (!result?.ok) return;
+      for (const { url, ts } of items) {
+        threadReports.set(url, Math.max(ts, threadReports.get(url) || 0));
+      }
+    } catch { /* the next scan can retry */ }
   }
+
+  // Open a DM share at its permalink so Instagram's in-thread viewer and
+  // its next-item controls can't remain open under an allowed inbox address.
+  // Wait for the worker to record the item before navigating to that address.
+  document.addEventListener("click", async event => {
+    if (!active || !threadKey()?.startsWith("ig:") || event.defaultPrevented ||
+        event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const link = event.target.closest?.(LINKS);
+    if (!link) return;
+    const href = itemHref(link);
+    if (!href || !/(^|\.)instagram\.com$/.test(new URL(href).hostname)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const target = link.target === "_blank" ? window.open("about:blank", "_blank") : null;
+    if (target) target.opener = null;
+    const original = location.href;
+    await scan(href);
+    // Keep query parameters (such as the selected carousel slide) on the
+    // original permalink. Wrapped links use the verified destination.
+    const raw = link.getAttribute("href");
+    const originalLink = raw ? new URL(raw, original) : null;
+    const destination = originalLink && originalLink.origin + originalLink.pathname === href
+      ? originalLink.href : href;
+    if (target) {
+      if (!target.closed) target.location.replace(destination);
+    } else if (location.href === original) {
+      location.assign(destination);
+    }
+  }, true);
 
   let timer = null;
   const soon = () => { clearTimeout(timer); timer = setTimeout(scan, 600); };
@@ -219,7 +296,10 @@
   });
   const start = () => {
     if (!document.body) return requestAnimationFrame(start);
-    new MutationObserver(soon).observe(document.body, { childList: true, subtree: true });
+    new MutationObserver(soon).observe(document.body, {
+      childList: true, characterData: true, subtree: true, attributes: true,
+      attributeFilter: ["datetime", "href", "data-href", "data-url", "data-timestamp", "data-message-timestamp"]
+    });
     soon();
   };
   start();

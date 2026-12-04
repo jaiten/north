@@ -78,10 +78,10 @@ function renderSent() {
     list.appendChild(li);
     return;
   }
-  for (const it of items.slice(0, 30)) {
+  for (const it of items) {
     const li = document.createElement("li");
     const b = document.createElement("button");
-    b.textContent = `${PLATFORM[it.platform] || "Link"} ${it.url.includes("/p/") ? "post" : ITEM_KIND[it.platform] || "video"}`;
+    b.textContent = `${PLATFORM[it.platform] || "Link"} ${it.kind || ITEM_KIND[it.platform] || "video"}`;
     b.title = it.url;
     b.addEventListener("click", () => { chrome.tabs.create({ url: it.url }); window.close(); });
     const when = document.createElement("span");
