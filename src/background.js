@@ -113,7 +113,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (changes.focus) cache.focus = changes.focus.newValue || null;
   if (changes.lockdown) cache.lockdown = changes.lockdown.newValue || null;
   if (changes.pause) cache.pause = changes.pause.newValue || null;
-  if (changes.sentItems) sentCache = changes.sentItems.newValue || {};
 });
 
 // ---------------------------------------------------------------------------
@@ -257,19 +256,19 @@ function dmThreadOf(url) {
   const host = u.hostname.replace(/^www\.|^m\./, "");
   const path = u.pathname;
   let m;
-  if (host.endsWith("instagram.com") && path.startsWith("/direct")) {
+  if (domainMatches(host, "instagram.com") && /^\/direct(?:\/|$)/.test(path)) {
     return (m = path.match(/^\/direct\/t\/([\w.-]+)/)) ? `ig:${m[1]}` : "ig:inbox";
   }
-  if (host.endsWith("facebook.com") && path.startsWith("/messages")) {
+  if (domainMatches(host, "facebook.com") && /^\/messages(?:\/|$)/.test(path)) {
     return (m = path.match(/^\/messages\/(?:t|e2ee\/t)\/([\w.-]+)/)) ? `fb:${m[1]}` : "fb:inbox";
   }
-  if (host.endsWith("messenger.com")) {
-    return (m = path.match(/^\/t\/([\w.-]+)/)) ? `fb:${m[1]}` : "fb:inbox";
+  if (domainMatches(host, "messenger.com")) {
+    return (m = path.match(/^\/(?:e2ee\/)?t\/([\w.-]+)/)) ? `fb:${m[1]}` : "fb:inbox";
   }
-  if (host.endsWith("x.com") && path.startsWith("/messages")) {
+  if (domainMatches(host, "x.com") && /^\/messages(?:\/|$)/.test(path)) {
     return (m = path.match(/^\/messages\/([\w.-]+)/)) ? `x:${m[1]}` : "x:inbox";
   }
-  if (host.endsWith("linkedin.com") && path.startsWith("/messaging")) {
+  if (domainMatches(host, "linkedin.com") && /^\/messaging(?:\/|$)/.test(path)) {
     return (m = path.match(/^\/messaging\/thread\/([\w.-]+)/)) ? `li:${m[1]}` : "li:inbox";
   }
   return null;
@@ -292,21 +291,27 @@ function pruneSpent(spent) {
 function shortFormItem(url) {
   let u;
   try { u = new URL(url); } catch { return null; }
-  const host = u.hostname.replace(/^www\.|^m\./, "");
+  if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  const host = u.hostname;
+  const path = u.pathname;
   let m;
-  if (host.endsWith("youtube.com") && (m = u.pathname.match(/^\/shorts\/([\w-]+)/))) {
-    return { platform: "yt", id: m[1] };
+  if (domainMatches(host, "youtube.com") && (m = path.match(/^\/shorts\/([\w-]+)\/?$/))) {
+    return { platform: "yt", id: m[1], kind: "short" };
   }
-  if (host.endsWith("instagram.com") && (m = u.pathname.match(/^\/(?:[\w.]+\/)?reels?\/([\w-]+)/))) {
-    return { platform: "ig", id: m[1] };
+  if (domainMatches(host, "instagram.com")) {
+    // Instagram can open the same media code under /p/, /reel/ or /tv/.
+    if ((m = path.match(/^\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]+)\/?$/))) {
+      // /p/related and /reels/audio are discovery pages, not media codes.
+      if (/^(audio|related|trending)$/i.test(m[2])) return null;
+      const kind = m[1] === "p" ? "post" : m[1] === "tv" ? "video" : "reel";
+      return { platform: "ig", id: m[2], kind, dmOnlySource: kind !== "reel" };
+    }
+    if ((m = path.match(/^\/stories\/([\w.]+)\/(\d+)\/?$/)) && m[1] !== "highlights") {
+      return { platform: "ig", id: `story:${m[1].toLowerCase()}:${m[2]}`, kind: "story", dmOnlySource: true };
+    }
   }
-  // Posts shared in Instagram DMs open as /p/<id> (or /<author>/p/<id>). Only
-  // legit from DMs.
-  if (host.endsWith("instagram.com") && (m = u.pathname.match(/^\/(?:[\w.]+\/)?p\/([\w-]+)/))) {
-    return { platform: "ig", id: m[1], dmOnlySource: true };
-  }
-  if (host.endsWith("facebook.com") && (m = u.pathname.match(/^\/reel\/([\w-]+)/))) {
-    return { platform: "fb", id: m[1] };
+  if (domainMatches(host, "facebook.com") && (m = path.match(/^\/reel\/(\d+)\/?$/))) {
+    return { platform: "fb", id: m[1], kind: "reel" };
   }
   return null;
 }
@@ -314,30 +319,18 @@ function shortFormItem(url) {
 function rootDomain(host) { return host.split(".").slice(-2).join("."); }
 
 // ---------------------------------------------------------------------------
-// Sent-to-me log: the "everything from the last N hours" alternative to the
-// one-at-a-time lane. content/dm-items.js reads open DM conversations and
-// reports each reel/short/post link with the time it was sent, when the
-// conversation shows one. An item in this log, sent inside the window the user
-// picked, opens no matter how it's reached — from the thread, or from the
-// popup's list. Anything else falls through to the one-at-a-time rules.
-//
-// What we can't know, we don't assume. A link with no readable send time that
-// was already in the conversation when North first looked at it is history,
-// not news, so it's recorded as undated (ts 0) and never counts as recent. A
-// link that turns up below everything we've seen, while the thread is open, is
-// a message arriving now, so it's stamped now.
-// ---------------------------------------------------------------------------
-
-const SENT_KEEP_DAYS = 7;     // longest window offered in settings
+// Recent shares are granted by exact platform and item, using send times from
+// an open conversation. Earlier logs included guessed dates and bare item IDs.
+const SENT_KEEP_DAYS = 7;
 const SENT_MAX = 500;
 const SENT_WINDOWS = [0, 1, 6, 24, 72, 168]; // hours; 0 = one at a time
+const sentKey = item => `${item.platform}:${item.id}`;
 
-let sentCache = null;
-async function getSentItems() {
-  if (!sentCache) {
-    const { sentItems = {} } = await chrome.storage.local.get("sentItems");
-    sentCache = sentItems; // itemId -> { ts, url, thread, platform, seen }
-  }
+let sentCache;
+let sentWrite = Promise.resolve();
+function getSentItems() {
+  sentCache ??= chrome.storage.local.get("verifiedSentItems")
+    .then(({ verifiedSentItems = {} }) => verifiedSentItems);
   return sentCache;
 }
 
@@ -346,43 +339,42 @@ function sharedWindowMs(settings) {
   return SENT_WINDOWS.includes(h) ? h * 3600e3 : 0;
 }
 
-async function recordSentItems(pageUrl, items) {
+function recordSentItems(pageUrl, items) {
   const thread = dmThreadOf(pageUrl);
-  if (!thread || !Array.isArray(items)) return 0;
-  const sent = await getSentItems();
-  const now = Date.now();
-  let changed = 0;
-  for (const raw of items.slice(0, 200)) {
-    const item = shortFormItem(String(raw?.url || ""));
-    if (!item) continue;
-    // A send time can't be in the future, and a garbage one counts as unknown.
-    let ts = Number(raw.ts) || 0;
-    if (ts > now) ts = now;
-    if (ts < 0) ts = 0;
-    const prev = sent[item.id];
-    // First good timestamp wins: later sightings can't make an old item new.
-    if (prev && (prev.ts || !ts)) continue;
-    sent[item.id] = { ts, url: String(raw.url).slice(0, 300), thread, platform: item.platform, seen: prev?.seen || now };
-    changed++;
-  }
-  if (!changed) return 0;
-  const cutoff = now - SENT_KEEP_DAYS * 86400e3;
-  for (const [id, v] of Object.entries(sent)) {
-    if ((v.ts || v.seen) < cutoff) delete sent[id];
-  }
-  const ids = Object.keys(sent);
-  if (ids.length > SENT_MAX) {
-    ids.sort((a, b) => (sent[a].ts || sent[a].seen) - (sent[b].ts || sent[b].seen))
-      .slice(0, ids.length - SENT_MAX).forEach(id => delete sent[id]);
-  }
-  await chrome.storage.local.set({ sentItems: sent });
-  return changed;
+  if (!thread || thread.endsWith(":inbox") || !Array.isArray(items)) return Promise.resolve(0);
+  const write = sentWrite.then(async () => {
+    const sent = await getSentItems();
+    const now = Date.now();
+    const cutoff = now - SENT_KEEP_DAYS * 86400e3;
+    const next = { ...sent };
+    let changed = 0;
+    for (const raw of items.slice(-SENT_MAX)) {
+      const item = shortFormItem(raw?.url);
+      const ts = raw?.ts;
+      if (!item || !Number.isFinite(ts) || ts < cutoff || ts > now) continue;
+      const key = sentKey(item);
+      // A friend can send the same item again with a newer message timestamp.
+      if (next[key]?.ts >= ts) continue;
+      next[key] = { ts, url: raw.url, platform: item.platform, kind: item.kind };
+      changed++;
+    }
+    if (!changed) return 0;
+    const verifiedSentItems = Object.fromEntries(Object.entries(next)
+      .filter(([, entry]) => entry.ts >= cutoff)
+      .sort((a, b) => b[1].ts - a[1].ts)
+      .slice(0, SENT_MAX));
+    await chrome.storage.local.set({ verifiedSentItems });
+    sentCache = Promise.resolve(verifiedSentItems);
+    return changed;
+  });
+  sentWrite = write.catch(() => {});
+  return write;
 }
 
 /** Items sent inside the user's window, newest first — the popup's list. */
 async function recentSentItems(settings) {
   const win = sharedWindowMs(settings);
-  if (!win) return [];
+  if (!win || !settings.shorts.allowSharedLinks) return [];
   const sent = await getSentItems();
   const since = Date.now() - win;
   return Object.entries(sent)
@@ -399,11 +391,12 @@ async function sharePassAllows(tabId, url, settings) {
   // "Everything sent to me lately": a dated DM item inside the window opens.
   const win = sharedWindowMs(settings);
   if (win) {
-    const hit = (await getSentItems())[item.id];
-    if (hit?.ts) return hit.ts >= Date.now() - win;
-    // Undated (or never seen in a conversation): the one-at-a-time rules below.
+    await sentWrite;
+    const hit = (await getSentItems())[sentKey(item)];
+    return !!hit && hit.ts >= Date.now() - win;
   }
 
+  if (item.kind === "story" || item.kind === "video") return false;
   const pass = await getPassState();
 
   // An active pass for this exact item keeps working (any tab, survives restarts).
@@ -707,8 +700,8 @@ async function evaluate(url, { title = "", tabId = null } = {}) {
     .find(([d, until]) => domainMatches(host, d) && until > Date.now());
   const isUnlocked = !!unlockedUntil && !focus.active; // unlocks don't apply during focus
 
-  // A single shared reel/short opened from outside the platform may pass the
-  // short-form and DM-only checks, but NOT site rules, keywords or focus.
+  // An eligible shared item may pass the short-form and DM-only checks.
+  // Site rules, keywords and focus still apply.
   const shared = !focus.active && await sharePassAllows(tabId, url, settings);
 
   // 1. Short-form content — never unlockable, by design.
@@ -797,7 +790,7 @@ async function expirePassOnLeave(tabId, url) {
   const prevItem = shortFormItem(prev);
   if (!prevItem) return;
   const cur = shortFormItem(url);
-  if (cur && cur.id === prevItem.id) return; // same item, e.g. a query param changed
+  if (cur && sentKey(cur) === sentKey(prevItem)) return; // same item, e.g. a query param changed
   const pass = await getPassState();
   if (pass.items[prevItem.id]) {
     delete pass.items[prevItem.id];
@@ -1226,8 +1219,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "dmItems": {
         // From content/dm-items.js. The conversation is taken from the tab's
         // own address, never from the message, and only DM pages may report.
-        const n = sender.tab?.url ? await recordSentItems(sender.tab.url, msg.items) : 0;
-        sendResponse({ ok: true, recorded: n });
+        const settings = await getSettings();
+        if (!settings.enabled || !settings.shorts.allowSharedLinks ||
+            !sharedWindowMs(settings) || sender.frameId !== 0 || !sender.tab?.url) {
+          sendResponse({ ok: false });
+          break;
+        }
+        try {
+          const n = await recordSentItems(sender.tab.url, msg.items);
+          sendResponse({ ok: true, recorded: n });
+        } catch {
+          sendResponse({ ok: false });
+        }
         break;
       }
       case "getUsageFor": {

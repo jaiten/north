@@ -61,11 +61,11 @@ can be grouped.
 - **Or open everything sent lately**: a setting under Short videos swaps the
   one-at-a-time rule for a window (the last hour, 6 hours, a day, 3 days or a
   week). Every reel, short or post that arrived in a DM inside the window
-  opens, and the popup lists them under "Sent to you". `content/dm-items.js`
-  reads the send time from the conversation's own timestamps; a link with no
-  readable time that was already there when the thread opened counts as
-  history, and one that appears below everything seen while the thread is open
-  counts as arriving now. Widening the window takes the challenge.
+  opens at its own address, and the popup lists dated shares from conversations
+  you've opened under "Sent to you". Instagram posts, reels, videos and
+  individual stories can use the window. Shares without a readable send time
+  stay locked, as do older shares and the next video in the feed. Widening the
+  window takes the challenge.
 
 ### 👤 Profiles, without the reels
 - An optional switch under Social media opens profile pages on the

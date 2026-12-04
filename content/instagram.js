@@ -9,25 +9,23 @@
     /* Hide all primary nav links except Direct messages and the profile/menu */
     a[href="/"]:not([aria-label*="Direct"]),
     a[href^="/explore"],
-    a[href^="/reels"],
+    a:is([href="/reels"], [href="/reels/"]),
     svg[aria-label="Home"], svg[aria-label="Search"], svg[aria-label="Explore"],
-    svg[aria-label="Reels"], svg[aria-label="Notifications"],
-    a[href^="/p/"], a[href*="/create/"] {
+    svg[aria-label="Notifications"],
+    a[href*="/create/"] {
       display: none !important;
     }
     /* Hide parent nav wrappers of hidden icons */
     div:has(> a > div > div > svg[aria-label="Home"]),
     div:has(> a > div > div > svg[aria-label="Search"]),
     div:has(> a > div > div > svg[aria-label="Explore"]),
-    div:has(> a > div > div > svg[aria-label="Reels"]),
     div:has(> a > div > div > svg[aria-label="Notifications"]),
     span:has(> div > a > div > svg[aria-label="Notifications"]) {
       display: none !important;
     }`;
 
   const REELS_ONLY_CSS = `
-    a[href^="/reels"], svg[aria-label="Reels"],
-    div:has(> a > div > div > svg[aria-label="Reels"]) {
+    a:is([href="/reels"], [href="/reels/"]) {
       display: none !important;
     }`;
 
@@ -53,9 +51,7 @@
     if (!settings?.enabled || window.northPaused?.()) return;
     let css = "";
     const profile = settings.profiles?.allow && onProfile();
-    // On a profile the grid tiles are /p/ links; messages-only mode would hide
-    // them all, so that one selector sits out while a profile is open.
-    if (settings.messagesOnly?.instagram) css += profile ? DM_ONLY_CSS.replace('a[href^="/p/"], ', "") : DM_ONLY_CSS;
+    if (settings.messagesOnly?.instagram) css += DM_ONLY_CSS;
     else if (settings.shorts?.enabled) css += REELS_ONLY_CSS;
     if (profile) css += PROFILE_CSS;
     if (!css) return;
