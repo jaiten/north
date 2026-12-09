@@ -11,6 +11,22 @@ test('reads current-day and relative times without treating read receipts as sen
   assert.equal(parseStamp('Seen at 3:42 PM', now), null);
 });
 
+test('reads numeric dates and dates that carry a weekday', () => {
+  const now = new Date(2026, 11, 9, 15, 0).getTime();
+  const at = (...a) => new Date(...a).getTime();
+  assert.equal(parseStamp('12/7/26, 3:42 PM', now), at(2026, 11, 7, 15, 42));
+  assert.equal(parseStamp('12/07/2026 3:42 PM', now), at(2026, 11, 7, 15, 42));
+  assert.equal(parseStamp('7/12/2026, 15:42', now, true), at(2026, 11, 7, 15, 42));
+  assert.equal(parseStamp('25/11/2026 15:42', now), at(2026, 10, 25, 15, 42));
+  assert.equal(parseStamp('07.12.2026, 15:42', now, true), at(2026, 11, 7, 15, 42));
+  assert.equal(parseStamp('2026-12-07 15:42', now), at(2026, 11, 7, 15, 42));
+  assert.equal(parseStamp('Thu, Dec 3 at 4:12 PM', now), at(2026, 11, 3, 16, 12));
+  assert.equal(parseStamp('Thu, Dec 3, 2026, 4:12 PM', now), at(2026, 11, 3, 16, 12));
+  assert.equal(parseStamp('12/31/2026', now), null);
+  assert.equal(parseStamp('13/13/2026', now), null);
+  assert.equal(parseStamp('Call me 12/7/26?', now), null);
+});
+
 const data = {
   settings: {enabled:true, shorts:{enabled:true, allowSharedLinks:true, sharedWindowHours:24}, messagesOnly:{instagram:true}},
   sentItems: { Legacy: {ts:Date.now(),platform:'ig'} }
@@ -23,7 +39,7 @@ const chrome = {
   windows:{onFocusChanged:event}, idle:{setDetectionInterval(){},onStateChanged:event},
   runtime:{onInstalled:event,onStartup:event,onMessage:{addListener(fn){dispatch = fn;}}}, alarms:{onAlarm:event}
 };
-const worker = vm.createContext({chrome, structuredClone, URL, URLSearchParams, Date});
+const worker = vm.createContext({chrome, structuredClone, URL, URLSearchParams, Date, setTimeout});
 vm.runInContext(fs.readFileSync(require.resolve('../src/background.js'), 'utf8'), worker);
 const dm = 'https://www.instagram.com/direct/t/123/';
 const ig = path => 'https://www.instagram.com' + path;
@@ -56,4 +72,41 @@ test('allows recent shares by exact item and leaves other protections in force',
   vm.runInContext('cache.settings = null', worker);
   assert.equal(await verdict(ig('/reel/LegacyLane/')),null);
   assert.equal((await verdict(ig('/reel/AnotherLegacy/'))).reason,'shorts');
+});
+
+test('a shared card with no link opens when its message is inside the window', async () => {
+  data.settings.shorts.sharedWindowHours = 24;
+  vm.runInContext('cache.settings = null; tabNav.set(7, {lastUrl: "https://www.instagram.com/direct/t/123/"})', worker);
+  const open = (ts, url = dm, id = 7) => new Promise(resolve => dispatch({type:'dmOpen', ts},{tab:{id,url},frameId:0},resolve));
+  assert.equal((await verdict(ig('/reel/CardOne/'))).reason, 'shorts');
+  assert.equal((await open(Date.now() - 3600e3)).ok, true);
+  const at = (path, tabId = 7) => worker.evaluate(ig(path), {tabId});
+  assert.equal(await at('/reel/CardOne/'), null);
+  // The other navigation listeners see the same address again.
+  assert.equal(await at('/reel/CardOne/'), null);
+  // Instagram's next-item controls get nothing from the click.
+  assert((await at('/reel/CardTwo/'))?.reason);
+  // It's now in the popup's list, and opens again later in the window.
+  vm.runInContext('pendingOpens.clear()', worker);
+  assert.equal(await at('/reel/CardOne/'), null);
+  const dash = await new Promise(resolve => dispatch({type:'getDashboard'},{},resolve));
+  assert(dash.sentItems.some(x => x.url === ig('/reel/CardOne/')));
+
+  // The address can change before the click's report arrives.
+  const early = at('/p/CardThree/');
+  setTimeout(() => open(Date.now() - 60e3), 150);
+  assert.equal(await early, null);
+
+  // Old messages, other tabs, the inbox and stale clicks get nothing.
+  vm.runInContext('pendingOpens.clear()', worker);
+  assert.equal((await open(Date.now() - 25 * 3600e3)).ok, false);
+  assert.equal((await open(Date.now(), 'https://www.instagram.com/direct/inbox/')).ok, false);
+  assert.equal((await open(Date.now(), dm, 8)).ok, true);
+  assert((await at('/reel/OtherTab/'))?.reason);
+  assert.equal((await open(Date.now())).ok, true);
+  vm.runInContext('pendingOpens.get(7).at -= 6000', worker);
+  assert((await at('/reel/Stale/'))?.reason);
+  vm.runInContext('pendingOpens.clear(); tabNav.set(7, {lastUrl: "https://www.instagram.com/explore/"})', worker);
+  await open(Date.now());
+  assert((await at('/reel/NotFromDm/'))?.reason);
 });

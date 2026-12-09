@@ -22,7 +22,7 @@
    * whole string has to be made of date and time words: "Lunch at 12:30?" is
    * a message, not a timestamp, and comes back null.
    */
-  function parseStamp(raw, now = Date.now()) {
+  function parseStamp(raw, now = Date.now(), dayFirst = false) {
     if (!raw) return null;
     let t = String(raw).trim().toLowerCase().replace(/\s+/g, " ");
     if (t.length < 2 || t.length > 48) return null;
@@ -36,6 +36,23 @@
 
     let rest = t;
     const take = re => { const r = rest.match(re); if (r) rest = rest.replace(r[0], " "); return r; };
+
+    // Numeric dates go first, before "07.12" in "07.12.2026" can pass for a
+    // time: 2026-12-07, 12/7/26 (month first unless the locale or the
+    // numbers say the day comes first).
+    let ymd = null;
+    const iso = take(/\b(\d{4})-(\d{1,2})-(\d{1,2})(?=t|\b)t?/);
+    if (iso) ymd = [Number(iso[1]), Number(iso[2]) - 1, Number(iso[3])];
+    else {
+      const nd = take(/\b(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})\b/);
+      if (nd) {
+        let a = Number(nd[1]), b = Number(nd[2]);
+        if (a > 12 || (dayFirst && b <= 12)) [a, b] = [b, a];
+        const y = Number(nd[3]);
+        ymd = [y < 100 ? 2000 + y : y, a - 1, b];
+      }
+    }
+    if (ymd && (ymd[1] < 0 || ymd[1] > 11 || ymd[2] < 1 || ymd[2] > 31)) return null;
 
     let hh = null, mm = 0;
     const tm = take(/\b(\d{1,2})[:.](\d{2})(?:\s*([ap])\.?\s?m\b\.?)?/) ||
@@ -53,7 +70,11 @@
     const d = new Date(now);
     d.setSeconds(0, 0);
     let dated = false;
-    if (take(/\btoday\b/)) dated = true;
+    if (ymd) {
+      d.setFullYear(...ymd);
+      dated = true;
+      take(WEEKDAY_RE); // "Thu, 12/3/26": the weekday only repeats the date
+    } else if (take(/\btoday\b/)) dated = true;
     else if (take(/\byesterday\b/)) { d.setDate(d.getDate() - 1); dated = true; }
     else {
       const md = take(new RegExp(`\\b${MONTH_RE}\\.? (\\d{1,2})(?:st|nd|rd|th)?(?:,? (\\d{4}))?\\b`)) ;
@@ -67,6 +88,7 @@
         // "Dec 30" read in January is last year's.
         if (!year && d.getTime() > now + 86400e3) d.setFullYear(d.getFullYear() - 1);
         dated = true;
+        take(WEEKDAY_RE); // "Thu, Dec 3 at 4:12 PM"
       } else {
         const wd = take(WEEKDAY_RE);
         if (wd) {
@@ -155,6 +177,14 @@
     return readableStamp(node, node.getAttribute("title") || node.textContent, now);
   }
 
+  // Whether this browser writes 31/12 rather than 12/31, for numeric dates.
+  const DAY_FIRST = (() => {
+    try {
+      const parts = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "numeric" })
+        .formatToParts(new Date(2000, 11, 31)).map(p => p.type);
+      return parts.indexOf("day") < parts.indexOf("month");
+    } catch { return false; }
+  })();
   const before = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
   const readStamps = new WeakMap();
   let active = false;
@@ -162,7 +192,7 @@
   let reported = new Map();
 
   function readableStamp(node, raw, now) {
-    const ts = parseStamp(raw, now);
+    const ts = parseStamp(raw, now, DAY_FIRST);
     if (ts === null) return null;
     // Re-reading "5m ago" during a re-render must never refresh the same
     // timestamp. A newly rendered message has its own timestamp element.
@@ -193,6 +223,32 @@
     return out;
   }
 
+  /**
+   * When each node's message was sent: its own row's timestamp, or else the
+   * nearest timestamp above it in the conversation. Undated nodes are left out.
+   */
+  function sentTimes(root, nodes, now) {
+    const stamps = stampsIn(root, now);
+    const rowStamps = new Map();
+    for (const { node, ts } of stamps) {
+      const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      const row = el?.closest(MESSAGE_ROW);
+      if (row) rowStamps.set(row, ts);
+    }
+    const marks = [...stamps, ...nodes.map(node => ({ node }))];
+    marks.sort((a, b) => a.node === b.node ? 0 : before(a.node, b.node) ? -1 : 1);
+    const out = new Map();
+    let stampTs = 0;
+    for (const { node, ts } of marks) {
+      if (ts) { stampTs = ts; continue; }
+      const sentAt = rowStamps.get(node.closest(MESSAGE_ROW)) || stampTs;
+      if (sentAt) out.set(node, sentAt);
+    }
+    return out;
+  }
+
+  const conversationRoot = () => document.querySelector('main, [role="main"]') || document.body;
+
   async function scan(clickedUrl = null) {
     const key = threadKey();
     if (key !== thread) {
@@ -201,7 +257,7 @@
     }
     if (!active || !thread) return;
 
-    const root = document.querySelector('main, [role="main"]') || document.body;
+    const root = conversationRoot();
     if (!root) return;
     const links = [];
     for (const node of root.querySelectorAll(LINKS)) {
@@ -211,25 +267,10 @@
     }
     if (!links.length) return;
 
-    const now = Date.now();
-    const stamps = stampsIn(root, now);
-    const rowStamps = new Map();
-    const marks = [...stamps, ...links];
-    for (const { node, ts } of stamps) {
-      const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
-      const row = el?.closest(MESSAGE_ROW);
-      if (row) rowStamps.set(row, ts);
-    }
-    marks.sort((a, b) => a.node === b.node ? 0 : before(a.node, b.node) ? -1 : 1);
-
+    const times = sentTimes(root, links.map(l => l.node), Date.now());
     const batch = new Map();
-    let stampTs = 0;
-    for (const { node, href, ts } of marks) {
-      if (ts) {
-        stampTs = ts;
-        continue;
-      }
-      const sentAt = rowStamps.get(node.closest(MESSAGE_ROW)) || stampTs;
+    for (const { node, href } of links) {
+      const sentAt = times.get(node);
       if (sentAt && sentAt > (reported.get(href) || 0) && sentAt > (batch.get(href) || 0)) {
         batch.set(href, sentAt);
       }
@@ -255,13 +296,18 @@
   // Open a DM share at its permalink so Instagram's in-thread viewer and
   // its next-item controls can't remain open under an allowed inbox address.
   // Wait for the worker to record the item before navigating to that address.
+  //
+  // Instagram usually draws a shared reel or post as a card with no link on
+  // it at all: the address of the item only appears once Instagram navigates
+  // there itself. For those, report when the clicked message was sent; the
+  // worker pairs it with the item address that this tab opens next.
   document.addEventListener("click", async event => {
     if (!active || !threadKey()?.startsWith("ig:") || event.defaultPrevented ||
         event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     const link = event.target.closest?.(LINKS);
-    if (!link) return;
-    const href = itemHref(link);
-    if (!href || !/(^|\.)instagram\.com$/.test(new URL(href).hostname)) return;
+    const href = link && itemHref(link);
+    if (!href) return reportOpen(event.target);
+    if (!/(^|\.)instagram\.com$/.test(new URL(href).hostname)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     const target = link.target === "_blank" ? window.open("about:blank", "_blank") : null;
@@ -280,6 +326,19 @@
       location.assign(destination);
     }
   }, true);
+
+  function reportOpen(target) {
+    const el = target?.nodeType === Node.ELEMENT_NODE ? target : target?.parentElement;
+    const root = conversationRoot();
+    if (!el || !root?.contains(el) || el.closest(`${CHROME}, ${OUTGOING}, [contenteditable]`) ||
+        el.closest(MESSAGE_ROW)?.querySelector(OUTGOING)) return;
+    // Only something that can show media: a card, an image or a video.
+    const card = el.closest('[role="button"], [role="link"], [tabindex]') || el;
+    if (!card.matches("img, video") && !card.querySelector("img, video")) return;
+    const ts = sentTimes(root, [card], Date.now()).get(card);
+    if (!ts) return;
+    chrome.runtime.sendMessage({ type: "dmOpen", ts }).catch(() => {});
+  }
 
   let timer = null;
   const soon = () => { clearTimeout(timer); timer = setTimeout(scan, 600); };

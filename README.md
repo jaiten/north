@@ -63,7 +63,10 @@ can be grouped.
   week). Every reel, short or post that arrived in a DM inside the window
   opens at its own address, and the popup lists dated shares from conversations
   you've opened under "Sent to you". Instagram posts, reels, videos and
-  individual stories can use the window. Shares without a readable send time
+  individual stories can use the window. Instagram often draws a share as a
+  card with no link on it; clicking one reports when that message was sent,
+  and the item the tab opens next from that conversation, within five
+  seconds, is recorded with that time. Shares without a readable send time
   stay locked, as do older shares and the next video in the feed. Widening the
   window takes the challenge.
 
