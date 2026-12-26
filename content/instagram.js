@@ -29,6 +29,16 @@
       display: none !important;
     }`;
 
+  // Reels mixed into the home feed. Each keeps a thin strip: posts with no
+  // height at all would leave the end of the feed always in view, and
+  // Instagram would go on loading more forever.
+  const FEED_REELS_CSS = `
+    main article:has(a[href*="/reel/"], a[href*="/reels/"]) > * { display: none !important; }
+    main article:has(a[href*="/reel/"], a[href*="/reels/"])::before {
+      content: "Reel hidden by North"; display: block; padding: 18px 16px;
+      font: 13px/1.4 system-ui, sans-serif; opacity: .55;
+    }`;
+
   // Profiles allowed: the header, bio and grid show, but nothing in the grid
   // opens — post and reel tiles stay as pictures you can see and can't click,
   // and the Reels and Tagged tabs go. The background worker blocks those
@@ -53,6 +63,8 @@
     const profile = settings.profiles?.allow && onProfile();
     if (settings.messagesOnly?.instagram) css += DM_ONLY_CSS;
     else if (settings.shorts?.enabled) css += REELS_ONLY_CSS;
+    // Only the home feed: a reel a friend sent opens at its own address.
+    if (settings.shorts?.enabled && location.pathname === "/") css += FEED_REELS_CSS;
     if (profile) css += PROFILE_CSS;
     if (!css) return;
     const style = document.createElement("style");

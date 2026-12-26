@@ -24,10 +24,12 @@
       <button class="btn primary hidden" id="btn-continue">Continue</button>
       <button class="btn primary hidden" id="btn-allowed">Back to messages</button>
       <button class="btn primary" id="btn-back">Go somewhere better</button>
+      <button class="btn ghost" id="btn-close">Close this tab</button>
       <button class="btn ghost" id="btn-unlock">I need this site</button>
     </div>
 
     <p class="footnote" id="footnote"></p>
+    <p class="footnote wrong hidden" id="wrong"><a id="wrong-link" target="_blank">This shouldn't be blocked</a></p>
   </main>
 
   <!-- Unlock flow -->
@@ -36,7 +38,7 @@
     <div id="step-wait">
       <p class="step-label">Step 1 of 2</p>
       <h2>Take a moment first.</h2>
-      <p class="sub">Stay with the timer for <span id="wait-total">60</span> seconds.
+      <p class="sub">Stay with the timer for <span id="wait-total">30</span> seconds.
         Give yourself a little room to decide.</p>
       <div class="ring-wrap">
         <div class="breath-orb" id="breath-orb"></div>
@@ -44,7 +46,7 @@
           <circle class="ring-bg" cx="60" cy="60" r="52"/>
           <circle class="ring-fg" id="ring-fg" cx="60" cy="60" r="52"/>
         </svg>
-        <div class="ring-num" id="ring-num" role="timer" aria-live="off">60</div>
+        <div class="ring-num" id="ring-num" role="timer" aria-live="off">30</div>
       </div>
       <p class="breath-label" id="breath-label">Breathe in</p>
       <p class="stay-hint" id="stay-hint">The timer only counts while this page is in front of you.</p>

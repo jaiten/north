@@ -96,5 +96,5 @@ of sites, no feature keywords carried over from the description.
 - tabs and webNavigation: Lets North see the address a tab is opening so it can decide whether that page is blocked by one of your rules.
 - alarms: Ends focus sessions, daily limits and timed unlocks when their time is up.
 - idle: Stops counting time towards a daily limit while you are away from the computer.
-- notifications: Tells you when a focus session or a lockdown has finished.
+- notifications: Tells you when a focus session or a lockdown has finished, and, only if you turn it on, sends one summary on Sunday evening.
 - host permissions: Your rules can cover any site you choose, so North has to be able to check the page you are opening against them. It reads the address and the page title, and nothing else.

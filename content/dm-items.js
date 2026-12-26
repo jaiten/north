@@ -22,10 +22,12 @@
    * whole string has to be made of date and time words: "Lunch at 12:30?" is
    * a message, not a timestamp, and comes back null.
    */
-  function parseStamp(raw, now = Date.now()) {
+  function parseStamp(raw, now = Date.now(), locale = "en") {
     if (!raw) return null;
     let t = String(raw).trim().toLowerCase().replace(/\s+/g, " ");
     if (t.length < 2 || t.length > 48) return null;
+    if (!/^en\b/i.test(locale)) t = toEnglish(t, locale);
+    if (t === null) return null;
     t = t.replace(/^(sent|received)(?: at)?\s+/, "").replace(/[•·]/g, " ").trim();
 
     if (t === "now" || t === "just now") return now;
@@ -92,6 +94,99 @@
     }
     if (ts > now + 60e3) return null;
     return Math.min(ts, now);
+  }
+
+  // --- Other languages -------------------------------------------------------
+  // The browser already knows how every language writes months, weekdays,
+  // "yesterday" and "5 min ago". Those words are swapped for English ones and
+  // the parser above does the rest, including refusing anything left over.
+
+  const quote = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const clean = s => s.toLowerCase().replace(/\s+/g, " ").trim();
+  // \b only knows a-z, so word edges are spelled out for every alphabet.
+  const word = (src, flags = "gu") => new RegExp(`(?<![\\p{L}\\p{M}])(?:${src})(?![\\p{L}\\p{M}])`, flags);
+  const oneOf = map => [...map.keys()].sort((a, b) => b.length - a.length).map(quote).join("|");
+  const dictionaries = new Map();
+
+  function dictionary(locale) {
+    if (dictionaries.has(locale)) return dictionaries.get(locale);
+    let d = null;
+    try {
+      const months = new Map(), weekdays = new Map(), days = new Map(), ago = new Map(), joins = new Set();
+      const monthNames = Object.keys(MONTH).filter(m => m.length === 3);
+      const dayNames = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+      const add = (map, name, value) => {
+        name = clean(name).replace(/\.$/, "");
+        if (name && !/^\d+$/.test(name) && !map.has(name)) map.set(name, value);
+      };
+      for (const style of ["long", "short"]) {
+        // Asked for with a day beside it: many languages change the ending.
+        const md = new Intl.DateTimeFormat(locale, { month: style, day: "numeric", hour: "numeric", minute: "numeric" });
+        for (let m = 0; m < 12; m++) {
+          for (const p of md.formatToParts(new Date(2026, m, 15, 15, 42))) {
+            if (p.type === "month") add(months, p.value, monthNames[m]);
+            if (p.type === "literal") for (const w of p.value.match(/\p{L}+/gu) || []) joins.add(w.toLowerCase());
+          }
+          add(months, new Intl.DateTimeFormat(locale, { month: style }).format(new Date(2026, m, 15)), monthNames[m]);
+        }
+        const wd = new Intl.DateTimeFormat(locale, { weekday: style });
+        for (let i = 0; i < 7; i++) add(weekdays, wd.format(new Date(2026, 1, 1 + i)), dayNames[i]); // 1 Feb 2026 is a Sunday
+      }
+      for (const style of ["long", "short", "narrow"]) {
+        const rel = new Intl.RelativeTimeFormat(locale, { numeric: "auto", style });
+        add(days, rel.format(0, "day"), "today");
+        add(days, rel.format(-1, "day"), "yesterday");
+        add(days, rel.format(0, "second"), "now");
+        for (const unit of ["second", "minute", "hour", "day", "week"]) {
+          const plain = new Intl.NumberFormat(locale, { style: "unit", unit, unitDisplay: style });
+          const past = new Intl.RelativeTimeFormat(locale, { style });
+          // Several counts, because plurals differ: 1, 2, 5 and 21 in Russian.
+          for (const n of [1, 2, 5, 11, 21]) {
+            for (const text of [plain.format(n), past.format(-n, unit)]) {
+              const form = clean(text).replace(/\d+/, "#");
+              if (form.includes("#") && !ago.has(form)) ago.set(form, unit);
+            }
+          }
+        }
+      }
+      d = { months, weekdays, days, joins,
+        ago: [...ago].map(([form, unit]) => [new RegExp("^" + quote(form).replace("#", "(\\d{1,3})") + "$", "u"), unit]) };
+    } catch { /* a language this browser doesn't know */ }
+    dictionaries.set(locale, d);
+    return d;
+  }
+
+  /** The same timestamp with English words in it, or null if it's ambiguous. */
+  function toEnglish(t, locale) {
+    const d = dictionary(locale);
+    if (!d) return t;
+    for (const [re, unit] of d.ago) {
+      const m = t.match(re);
+      if (m) return `${m[1]} ${unit}s ago`;
+    }
+    // "5.11." is a day and a month here, not five past… eleven.
+    if (/\d\.\d{1,2}\.(?!\d)/.test(t)) return null;
+    if (/^(ja|zh|ko)\b/i.test(locale)) {
+      t = t.replace(/(?:(\d{4})[年년]\s*)?(\d{1,2})[月월]\s*(\d{1,2})[日일]/u, (_, y, m, day) =>
+        ` ${Object.keys(MONTH).filter(k => k.length === 3)[m - 1] || "?"} ${day}${y ? " " + y : ""} `)
+        .replace(/(午前|上午|오전|午後|下午|오후)\s*(\d{1,2}:\d{2})/u, (_, half, time) =>
+          `${time} ${/午前|上午|오전/.test(half) ? "am" : "pm"}`);
+      for (const map of [d.days, d.weekdays]) {
+        t = t.replace(new RegExp(oneOf(map), "gu"), w => ` ${map.get(w)} `);
+      }
+      return clean(t.replace(/[()（）]/g, " "));
+    }
+    t = t.replace(/\b(\d{1,2})\s?h\s?(\d{2})\b/, "$1:$2"); // 15h42
+    // Months only count beside a day number: "mar 15:42" in Spanish is Tuesday.
+    const month = `(${oneOf(d.months)})\\.?`;
+    const join = "(?:de|di|of)?\\s*";
+    t = t.replace(word(`(\\d{1,2})\\.?º?\\s*${join}${month}(?:\\s+${join}(\\d{4}))?`, "u"),
+      (_, day, m, y) => `${d.months.get(m)} ${day}${y ? " " + y : ""}`);
+    for (const map of [d.days, d.weekdays]) {
+      t = t.replace(word(`(${oneOf(map)})\\.?`), (_, w) => map.get(w));
+    }
+    if (d.joins.size) t = t.replace(word([...d.joins].filter(w => !/^[ap]m$/.test(w)).map(quote).join("|") || "(?!)"), " ");
+    return clean(t);
   }
 
   if (typeof module !== "undefined") module.exports = { parseStamp };
@@ -162,7 +257,7 @@
   let reported = new Map();
 
   function readableStamp(node, raw, now) {
-    const ts = parseStamp(raw, now);
+    const ts = parseStamp(raw, now, document.documentElement.lang || navigator.language);
     if (ts === null) return null;
     // Re-reading "5m ago" during a re-render must never refresh the same
     // timestamp. A newly rendered message has its own timestamp element.

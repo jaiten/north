@@ -32,7 +32,7 @@ function browser(settings = {}) {
       runtime: { onInstalled: on('installed'), onStartup: on('startup'), onMessage: on('message'),
         getURL: p => 'chrome-extension://north/' + p, getManifest: () => ({ version: '0' }), setUninstallURL() {} },
       alarms: { onAlarm: on('alarm'), create() {}, clear() {} },
-      notifications: { create(n) { notes.push(n.title); } }
+      notifications: { create(...a) { notes.push(a.at(-1).title); } }
     };
     class Clock extends Date {
       constructor(...a) { super(...(a.length ? a : [world.now])); }
@@ -141,4 +141,25 @@ test('the journal accepts any alphabet, and still refuses mash', () => {
   assert.equal(journalNoteOk('I need to answer one message about the meeting tomorrow and then I will close this and go back to work'), true);
   assert.equal(journalNoteOk('need it '.repeat(12)), false);
   assert.equal(journalNoteOk('sdf jkl qwr tpl zxc vbn mnb hgf dsq wrt plk jhg fds zxv bnm qwt rtp lkj hgd fsz'), false);
+});
+
+test('the weekly summary is opt-in, comes once, and is never stale', async () => {
+  const key = '2026-12-05';
+  const b = browser({ buddy: { weekly: false } });
+  b.local.stats = { [key]: { blocks: { 'reddit.com': 41 }, focusMinutes: 90 } };
+  const tick = async (...at) => { b.now = new Date(2026, 11, ...at).getTime(); b.start(); await b.heard.alarm({ name: 'tick' }); };
+  const weekly = () => b.notes.filter(n => n === 'Your week with North').length;
+  await tick(6, 18, 1);                    // Sunday evening, switched off
+  assert.equal(weekly(), 0);
+  b.local.settings.buddy.weekly = true;
+  await tick(6, 19);                       // switched on: waits for next Sunday
+  assert.equal(weekly(), 0);
+  b.local.stats['2026-12-12'] = { blocks: { 'reddit.com': 3 }, focusMinutes: 0 };
+  await tick(13, 17, 59);
+  assert.equal(weekly(), 0);
+  await tick(13, 18, 1); await tick(13, 18, 2);
+  assert.equal(weekly(), 1);
+  b.local.stats['2026-12-19'] = { blocks: { 'reddit.com': 3 }, focusMinutes: 0 };
+  await tick(22, 9);                       // back on Tuesday: too late to be news
+  assert.equal(weekly(), 1);
 });

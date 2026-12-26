@@ -173,7 +173,7 @@ const PHRASES = [
 // ---------------------------------------------------------------------------
 
 let dash = null;
-let strict = { waitSeconds: 60, challenge: "phrase", maxUnlockMinutes: 15 };
+let strict = { waitSeconds: 30, challenge: "phrase", maxUnlockMinutes: 15 };
 let buddyTone = "kind";
 
 async function init() {
@@ -216,6 +216,11 @@ async function init() {
     $("btn-back").classList.replace("primary", "ghost");
   }
 
+  // A block that's simply wrong is a reason to fix the rule, not to remove
+  // North. Lockdown and focus have no rule to fix: they end on their own.
+  $("wrong").classList.toggle("hidden", ["lockdown", "focus"].includes(reason));
+  $("wrong-link").href = "options.html#fix=" + encodeURIComponent(reason) + "&site=" + encodeURIComponent(site);
+
   // Unlock availability
   $("btn-unlock").classList.remove("hidden");
   if (reason === "lockdown") {
@@ -241,7 +246,7 @@ async function init() {
 /** Why this short video is closed, when it was one somebody shared. */
 function shortsNote(s) {
   if (detail === "seen") return "You've already opened this one. A shared video opens once.";
-  if (detail === "window") return "Only videos sent to you recently open. If this came in a message, open the conversation first, then the video from there.";
+  if (detail === "window") return "Only videos sent to you recently open from a conversation, and North couldn't see a recent send time on this one.";
   if (detail.startsWith("wait:")) {
     const mins = Math.ceil((Number(detail.slice(5)) - Date.now()) / 60e3);
     return mins > 0
@@ -259,7 +264,7 @@ function esc(s) {
 
 /** "45 second" / "1 minute" / "1 min 30 sec" / "2 minute" — reads inside a sentence. */
 function formatWait(sec) {
-  const n = Math.max(5, Number(sec) || 60);
+  const n = Math.max(5, Number(sec) || 30);
   if (n < 60) return `${n} second`;
   const m = Math.floor(n / 60), r = n % 60;
   if (!r) return m === 1 ? "one minute" : `${m} minute`;
@@ -369,7 +374,7 @@ function waitMilestone(left, total) {
 // constant rate instead of stepping once a second. The digit still reads in
 // whole seconds — it just isn't what drives the motion.
 function startWait() {
-  const total = Math.max(5, strict.waitSeconds || 60);
+  const total = Math.max(5, strict.waitSeconds || 30);
   let deadline = Date.now() + total * 1000;
   let shownSec = null;
   $("wait-total").textContent = total;
@@ -618,10 +623,17 @@ async function recheck() {
     $("footnote").textContent = "";
     $("btn-unlock").classList.add("hidden");
     $("btn-allowed").classList.add("hidden");
+    $("wrong").classList.add("hidden");
     $("btn-continue").classList.remove("hidden");
     $("btn-back").classList.replace("primary", "ghost");
   } finally { checking = false; }
 }
+$("btn-close").addEventListener("click", async () => {
+  const tab = await chrome.tabs.getCurrent();
+  // Closing the last tab would take the whole window with it.
+  if ((await chrome.tabs.query({ windowId: tab.windowId })).length < 2) await chrome.tabs.create({ windowId: tab.windowId });
+  await chrome.tabs.remove(tab.id);
+});
 $("btn-continue").addEventListener("click", () => { location.href = fromUrl; });
 
 try {

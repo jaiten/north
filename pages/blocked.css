@@ -18,6 +18,9 @@ h2 { font-size: clamp(36px, 4vw, 48px); margin-bottom: 18px; }
 .actions .btn { width: min(280px, 100%); min-height: 44px; }
 #btn-unlock { border-color: transparent; text-decoration: underline; text-underline-offset: 4px; font-size: 11px; }
 .footnote { margin: 28px auto 0; font-size: 11px; line-height: 1.8; color: var(--text-faint); max-width: 390px; text-wrap: pretty; }
+.footnote.wrong { margin-top: 10px; }
+.footnote.wrong a { color: var(--text-dim); text-decoration: underline; text-underline-offset: 3px; }
+.footnote.wrong a:hover { color: var(--text); }
 .brand { position: relative; margin: 0; padding-top: 22px; font: italic 18px var(--font-display); color: var(--text-faint); }
 .brand::before { content: ''; width: 32px; height: 1px; background: var(--line); display: block; margin: 0 auto 20px; }
 .step-label { font-size: 10px; letter-spacing: .13em; text-transform: uppercase; color: var(--text-faint); margin: 0 0 18px; }

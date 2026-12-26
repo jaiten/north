@@ -51,16 +51,19 @@ probes here stop the worker on purpose. Run the tests with
 | Settings said 18+ blocking can't be switched off, but it stops when North is off | The wording says it holds while North is on |
 | A nudge every minute for the last five minutes | At five minutes and at one |
 
-## Not changed: needs a decision
+## Added in 1.6.0
 
-- **The recent-shares window closes pasted links.** With "everything from the
-  last 24 hours" on, a reel from WhatsApp or email no longer opens, though "Allow
-  links people send me" says it does. The tests treat this as intended.
-- **"Hidden in feeds" isn't true for Facebook, Instagram and Snapchat.** Only
-  the address is blocked, plus Instagram's Reels button. Reels still appear in
-  those feeds.
-- **Nothing brings anyone back.** Still open from the first audit: a count on
-  the toolbar icon, and an opt-in weekly summary.
+- Pasted links open one at a time again while a recent-shares window is on.
+  Inside a conversation the window is still the whole rule.
+- Reels are hidden in the Instagram and Facebook feeds, and Spotlight links on
+  Snapchat.
+- Settings offers to reload tabs that were open before North was installed.
+- Send times are read in the languages the browser knows, not only English. A
+  format North can't read still stays blocked.
+- "Close this tab" and "This shouldn't be blocked" on the block page.
+- The default wait is 30 seconds for anyone who hasn't chosen one.
+- Today's count on the toolbar icon, and an opt-in Sunday summary.
+- Lockdown runs up to 24 hours everywhere it's described.
 
 ## Not verified
 
@@ -69,4 +72,5 @@ probes here stop the worker on purpose. Run the tests with
   this environment a bot check, so the finished feature hasn't run on the real
   site. Check that comments load.
 - Instagram, Facebook, LinkedIn, X and Twitch need a signed-in account, so their
-  page layouts weren't checked. Firefox wasn't run.
+  page layouts weren't checked. That includes the new feed hiding, which was
+  tested on stand-in pages. Firefox wasn't run.

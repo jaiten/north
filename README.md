@@ -99,10 +99,16 @@ can be grouped.
   at 5 minutes left and at 1; at zero the site blocks until midnight, and an interrupted
   YouTube video resumes where it stopped.
 
+### 💌 Staying in touch
+- Today's blocked count on the toolbar icon (on by default; switch in Preferences).
+- An opt-in summary on Sunday evening. Skipped, not sent late, if the browser
+  was closed for more than a day.
+- "This shouldn't be blocked" on the block page leads to the rule behind it.
+
 ### 🎯 Focus sessions and lockdown
 - Focus: 25/50/90 min or custom. Everything on your list is sealed and ending
   early requires the full challenge.
-- Lockdown: allowlist-only mode for exam week, 15 minutes to 7 days. There is
+- Lockdown: allowlist-only mode for exam week, 1 to 24 hours. There is
   deliberately no off switch.
 
 ### 📈 Honest progress
@@ -156,6 +162,7 @@ content/youtube.js     Shorts removal, sidebar/feed/related/comments hiding,
                        comments on scroll in fullscreen,
                        keyword and topic video filtering
 content/instagram.js   Messages-only UI stripping, non-clickable profile grid
+content/feeds.js       Hides Reels on Facebook and Spotlight links on Snapchat
 content/dm-items.js    Reads DM threads for shared reels and their send times
 content/linkedin.js    Home + My Network nav hiding
 content/twitch.js      Calm homepage and recommendation stripping

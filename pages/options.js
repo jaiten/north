@@ -92,7 +92,7 @@ function gate(desc, apply) {
 
   // Drawn from a deadline every animation frame: the ring drains smoothly and
   // the digit is only a readout of it, not the thing being animated.
-  const total = Math.max(5, S.strict.waitSeconds || 60);
+  const total = Math.max(5, S.strict.waitSeconds || 30);
   let deadline = Date.now() + total * 1000;
   let shownSec = null;
   const fg = $("gate-ring-fg");
@@ -331,6 +331,8 @@ function render() {
   $("opt-li-tidy").checked = S.linkedin?.tidyNav !== false;
   $("opt-tw-clean").checked = S.twitch?.cleanHome !== false;
   $("opt-news").checked = !!S.news?.declutter;
+  $("opt-badge").checked = S.buddy?.badge !== false;
+  $("opt-weekly").checked = !!S.buddy?.weekly;
 
   // Protections carrying an unspent one-time reversal say so, so the pass is
   // discoverable from the row rather than only from a toast.
@@ -754,7 +756,7 @@ async function spendFreeUndo(elId) {
 
 function undoCostNote() {
   return S.strict?.enabled
-    ? `undoing it later takes a wait of ${formatWait(S.strict.waitSeconds || 60)} and the challenge`
+    ? `undoing it later takes a wait of ${formatWait(S.strict.waitSeconds || 30)} and the challenge`
     : "strict mode is off, so you can undo it at any time";
 }
 
@@ -892,6 +894,13 @@ $("opt-news").addEventListener("change", async e => {
   S.news = S.news || {};
   S.news.declutter = e.target.checked;
   await save();
+});
+
+$("opt-badge").addEventListener("change", async e => { S.buddy.badge = e.target.checked; await save(); });
+$("opt-weekly").addEventListener("change", async e => {
+  S.buddy.weekly = e.target.checked;
+  await save();
+  if (e.target.checked) toast("On. The first summary comes on Sunday evening.");
 });
 
 // One click sets the YouTube switches most people end up wanting: a quiet
@@ -1150,6 +1159,18 @@ function checkIncognito() {
   } catch { /* not available outside the extension */ }
 }
 
+/** Tabs from before North was installed or updated, still without its cleanups. */
+async function checkStaleTabs(reload = false) {
+  const { count = 0 } = await chrome.runtime.sendMessage({ type: "staleTabs", reload }).catch(() => ({})) || {};
+  const waiting = reload ? 0 : count;
+  $("stale-banner").classList.toggle("hidden", !waiting);
+  $("stale-title").textContent = waiting === 1
+    ? "One tab was open before North was ready, so it isn't cleaned up yet."
+    : `${waiting} tabs were open before North was ready, so they aren't cleaned up yet.`;
+  $("btn-stale").textContent = waiting === 1 ? "Reload it" : "Reload them";
+}
+$("btn-stale").addEventListener("click", () => checkStaleTabs(true));
+
 const ALL_SITES = { origins: ["<all_urls>"] };
 
 function checkSiteAccess() {
@@ -1243,10 +1264,31 @@ function handleHash() {
   if (location.hash === "#welcome") {
     history.replaceState(null, "", location.pathname);
     setWelcomeTheme(S.theme || "light");
-    $("wel-wait").value = String(S.strict.waitSeconds || 60);
+    $("wel-wait").value = String(S.strict.waitSeconds || 30);
     paintWelcomeWait(Number($("wel-wait").value));
     welStep(1);
     $("welcome-backdrop").classList.remove("hidden");
+    return;
+  }
+  const openSection = name => document.querySelector(`.nav-item[data-section="${name}"]`).click();
+  if (location.hash === "#stats") {
+    history.replaceState(null, "", location.pathname);
+    openSection("stats");
+    return;
+  }
+  // "This shouldn't be blocked" on the block page lands on the rule behind it.
+  // Loosening it still goes through the gate like any other change.
+  if (location.hash.startsWith("#fix=")) {
+    const p = new URLSearchParams(location.hash.slice(1));
+    history.replaceState(null, "", location.pathname);
+    const reason = p.get("fix");
+    const site = S.sites.find(s => s.pattern === p.get("site"));
+    openSection({ shorts: "shorts", dmonly: "social", keyword: "keywords", adult: "more" }[reason] || "blocklist");
+    if (reason === "adult") toast("The 18+ list is built in. If a site is on it by mistake, tell me through the suggestion box below.");
+    else if (reason === "keyword") toast("One of these keywords matched the page. Remove it, or use a longer, more specific phrase.");
+    else if (reason === "dmonly") toast("Messages only is on for this site. You can allow profiles below, or switch it off.");
+    else if (reason === "shorts") toast("Short videos are blocked here. You can change what opens when people share one with you.");
+    else if (site) toast(`${site.pattern} is on your list. Change its hours or remove it below.`);
     return;
   }
   const m = location.hash.match(/gate=(\w+)/);
@@ -1424,3 +1466,4 @@ try { $("version").textContent = "North v" + chrome.runtime.getManifest().versio
 load();
 checkIncognito();
 checkSiteAccess();
+checkStaleTabs();

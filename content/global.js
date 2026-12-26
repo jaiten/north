@@ -75,6 +75,7 @@
   }
 
   chrome.runtime.onMessage.addListener(msg => {
+    // "north-ping" needs no answer: being received is the answer.
     if (msg?.type === "north-nudge" && msg.text) showNudge(msg.text);
   });
 })();

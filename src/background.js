@@ -10,13 +10,15 @@ const DEFAULT_SETTINGS = {
   theme: "light",             // "light" | "dark" — cosmetic, applies to all North pages
   strict: {
     enabled: true,
-    waitSeconds: 60,          // how long you must wait before the challenge
+    waitSeconds: 30,          // how long you must wait before the challenge
     challenge: "journal",     // "journal" | "phrase" | "math" — journal is always part of it
     maxUnlockMinutes: 15
   },
   buddy: {
     enabled: true,            // nudges: block-page lines, low-budget warnings, session notes
-    tone: "kind"              // "kind" | "tough"
+    tone: "kind",             // "kind" | "tough"
+    badge: true,              // today's blocked count on the toolbar icon
+    weekly: false             // opt-in Sunday evening summary
   },
   shorts: {
     enabled: true,            // block ALL short-form content everywhere
@@ -451,8 +453,10 @@ async function sharePassAllows(tabId, url, settings, why = {}) {
     await sentWrite;
     const hit = (await getSentItems())[sentKey(item)];
     if (hit && hit.ts >= Date.now() - win) return true;
-    why.code = "window";
-    return false;
+    // From a conversation the window is the whole rule. A link pasted in or
+    // opened from another app has no send time to go by, so it falls through
+    // to the one-at-a-time lane below.
+    if (dmThreadOf(tabNav.get(tabId)?.lastUrl)) { why.code = "window"; return false; }
   }
 
   if (item.kind === "story" || item.kind === "video") return false;
@@ -1058,6 +1062,8 @@ chrome.alarms.onAlarm.addListener(async alarm => {
     if (pause.until && pause.until <= Date.now()) await endPause();
     await enforceLimitsOnActiveTab();
     await pruneOldData();
+    await updateBadge(); // starts over at midnight
+    await maybeSendWeekly();
   }
   if (alarm.name === "focus-end") await completeFocus();
   if (alarm.name === "lockdown-end") await completeLockdown();
@@ -1123,9 +1129,89 @@ const updateTodayStats = change => inTurn(async () => {
   await chrome.storage.local.set({ stats });
 });
 
-const recordBlock = domain => updateTodayStats(today => {
-  today.blocks[domain] = (today.blocks[domain] || 0) + 1;
+const recordBlock = async domain => {
+  await updateTodayStats(today => {
+    today.blocks[domain] = (today.blocks[domain] || 0) + 1;
+  });
+  await updateBadge();
+};
+
+const sumBlocks = day => Object.values(day?.blocks || {}).reduce((a, b) => a + b, 0);
+
+/** Today's blocked count on the toolbar icon. Nothing blocked shows nothing. */
+async function updateBadge() {
+  if (!chrome.action) return;
+  const settings = await getSettings();
+  const { stats = {} } = await chrome.storage.local.get("stats");
+  const n = settings.enabled && settings.buddy.badge ? sumBlocks(stats[dateKey()]) : 0;
+  await chrome.action.setBadgeBackgroundColor({ color: "#356b52" });
+  await chrome.action.setBadgeText({ text: n > 999 ? "999+" : n ? String(n) : "" });
+}
+
+// The opt-in weekly summary: Sunday at 6pm, or when the browser next opens
+// within a day of that. Older than that, it's skipped rather than sent stale.
+const WEEKLY_HOUR = 18;
+
+function lastWeeklyMoment(d = new Date()) {
+  const t = new Date(d);
+  t.setHours(WEEKLY_HOUR, 0, 0, 0);
+  t.setDate(t.getDate() - t.getDay());
+  if (t > d) t.setDate(t.getDate() - 7);
+  return t.getTime();
+}
+
+async function maybeSendWeekly() {
+  const { buddy } = await getSettings();
+  const { weeklySentAt } = await chrome.storage.local.get("weeklySentAt");
+  if (!buddy.weekly) {
+    if (weeklySentAt) await chrome.storage.local.set({ weeklySentAt: 0 });
+    return;
+  }
+  const now = Date.now(), due = lastWeeklyMoment();
+  if (weeklySentAt >= due) return;
+  await chrome.storage.local.set({ weeklySentAt: now });
+  // Just switched on: the first one comes next Sunday.
+  if (!weeklySentAt || now - due > 86400e3) return;
+
+  const { stats = {} } = await chrome.storage.local.get("stats");
+  let blocks = 0, focus = 0;
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(due);
+    day.setDate(day.getDate() - i);
+    blocks += sumBlocks(stats[dateKey(day)]);
+    focus += stats[dateKey(day)]?.focusMinutes || 0;
+  }
+  if (!blocks && !focus) return;
+  const time = focus >= 60 ? `${Math.floor(focus / 60)}h ${focus % 60}m` : `${focus} minutes`;
+  chrome.notifications.create("weekly", {
+    type: "basic",
+    iconUrl: chrome.runtime.getURL("icons/icon128.png"),
+    title: "Your week with North",
+    message: `North stopped ${blocks} ${blocks === 1 ? "distraction" : "distractions"} this week` +
+      (focus ? `, and you focused for ${time}.` : ".")
+  });
+}
+chrome.notifications?.onClicked?.addListener(id => {
+  if (id !== "weekly") return;
+  chrome.notifications.clear(id);
+  chrome.tabs.create({ url: chrome.runtime.getURL("pages/options.html") + "#stats" });
 });
+
+// ---------------------------------------------------------------------------
+// Tabs that were open before North was. Chrome only adds the site scripts to
+// pages loaded after an install or update, so YouTube and the rest stay
+// cluttered until they're reloaded.
+// ---------------------------------------------------------------------------
+
+async function staleTabs() {
+  const patterns = chrome.runtime.getManifest().content_scripts
+    .flatMap(c => c.matches).filter(m => !/^https?:\/\/\*\//.test(m));
+  const tabs = await chrome.tabs.query({ url: [...new Set(patterns)], status: "complete", discarded: false });
+  const stale = await Promise.all(tabs.map(t =>
+    // Rejects when no North script is there to receive it.
+    chrome.tabs.sendMessage(t.id, { type: "north-ping" }).then(() => null, () => t)));
+  return stale.filter(Boolean);
+}
 
 async function recordUnlock(domain, minutes, note) {
   await updateTodayStats(today => { today.unlocks += 1; });
@@ -1271,6 +1357,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // The allowlist is fixed for as long as a lockdown runs.
         if ((await getLockdown()).active) merged.lockdownAllow = (await getSettings()).lockdownAllow;
         await saveSettings(merged);
+        await updateBadge();
         sendResponse({ ok: true });
         break;
       }
@@ -1281,7 +1368,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       }
       case "startLockdown": {
         // 15 min to 7 days. No endLockdown handler exists, on purpose.
-        await startLockdown(Math.max(15, Math.min(7 * 24 * 60, msg.minutes)));
+        await startLockdown(Math.max(15, Math.min(24 * 60, msg.minutes)));
         sendResponse({ ok: true });
         break;
       }
@@ -1371,6 +1458,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           reason: verdict?.reason || null,
           page: verdict && !verdict.redirect ? blockedPageUrl(verdict, msg.url) : null
         });
+        break;
+      }
+      case "staleTabs": {
+        const tabs = await staleTabs();
+        if (msg.reload) await Promise.all(tabs.map(t => chrome.tabs.reload(t.id).catch(() => {})));
+        sendResponse({ count: tabs.length });
         break;
       }
       case "getUsageFor": {

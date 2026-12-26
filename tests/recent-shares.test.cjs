@@ -37,6 +37,7 @@ test('allows recent shares by exact item and leaves other protections in force',
     report([share('/friend/reel/ReelCode/', t - 120000), share('/stories/friend/123456/', t - 60000), share('/tv/VideoCode/', t - 30000)]),
   ]);
   assert.deepEqual(matches.map(x=>x.recorded),[2,3]);
+  vm.runInContext(`tabNav.set(1, { lastUrl: '${dm}' })`, worker);
   for (const path of ['/p/PostCode/?img_index=3','/reel/PostCode/','/friend/reel/ReelCode/','/stories/friend/123456/','/tv/VideoCode/']) {
     assert.equal(await verdict(ig(path)),null,path);
   }
@@ -51,9 +52,29 @@ test('allows recent shares by exact item and leaves other protections in force',
   data.settings.sites = [{pattern:'instagram.com',mode:'always'}];
   vm.runInContext('cache.settings = null', worker);
   assert.equal((await verdict(ig('/p/PostCode/'))).reason,'blocklist');
+  // Pasted in, or from another app: one at a time, window or not.
+  data.settings.sites = [];
+  vm.runInContext('cache.settings = null; tabNav.clear()', worker);
+  assert.equal(await verdict(ig('/reel/Pasted/')),null);
+  assert.equal((await verdict(ig('/reel/PastedNext/'))).reason,'shorts');
+  data.sharePass = {};
+  vm.runInContext('passCache = null', worker);
   data.settings.shorts.sharedWindowHours = 0;
   data.settings.sites = [];
   vm.runInContext('cache.settings = null', worker);
   assert.equal(await verdict(ig('/reel/LegacyLane/')),null);
   assert.equal((await verdict(ig('/reel/AnotherLegacy/'))).reason,'shorts');
+});
+
+test('reads send times in other languages and refuses ambiguous ones', () => {
+  const now = new Date(2026, 11, 4, 16, 43).getTime();
+  const at = (...a) => new Date(2026, ...a).getTime();
+  assert.equal(parseStamp('28 de noviembre a las 15:42', now, 'es'), at(10, 28, 15, 42));
+  assert.equal(parseStamp('mar 15:42', now, 'es'), at(11, 1, 15, 42)); // Tuesday, not March
+  assert.equal(parseStamp('gestern 15:42', now, 'de'), at(11, 3, 15, 42));
+  assert.equal(parseStamp('il y a 7 minutes', now, 'fr'), now - 7 * 60000);
+  assert.equal(parseStamp('昨日 15:42', now, 'ja'), at(11, 3, 15, 42));
+  assert.equal(parseStamp('5.11.', now, 'de'), null);
+  assert.equal(parseStamp('almuerzo a las 12:30?', now, 'es'), null);
+  assert.equal(parseStamp('visto ayer', now, 'es'), null);
 });
