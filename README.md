@@ -77,7 +77,8 @@ can be grouped.
 ### 🔞 Adult content: blocked for everyone
 - A built-in list of known adult sites, blocked outright by domain. There is
   no keyword or page-title matching, so ordinary pages (Google Docs, say)
-  are never caught by it. Never unlockable, not even via the challenge.
+  are never caught by it. Never unlockable, not even via the challenge,
+  and it has no switch of its own: it holds for as long as North is on.
 
 ### 💬 Messages only
 - Instagram, LinkedIn, Facebook and X can each run in messages-only mode: the

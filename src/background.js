@@ -742,7 +742,7 @@ async function evaluate(url, { title = "", tabId = null } = {}) {
   const host = hostnameOf(url);
   if (!host) return null;
 
-  // 0. Adult content — always blocked, regardless of any stored flag.
+  // 0. Adult content — blocked whenever North is on, regardless of any stored flag.
   if (isAdult(url)) {
     return { reason: "adult", site: host };
   }

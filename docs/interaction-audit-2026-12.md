@@ -48,12 +48,11 @@ probes here stop the worker on purpose. Run the tests with
 | Turning off short-video blocking left Shorts hidden on YouTube (*probe*) | They come back |
 | Ending a focus session early sent "You stayed with it the whole way" | Only finished sessions do |
 | A focus session with North off counted down and blocked nothing | Starting one turns North on |
+| Settings said 18+ blocking can't be switched off, but it stops when North is off | The wording says it holds while North is on |
 | A nudge every minute for the last five minutes | At five minutes and at one |
 
 ## Not changed: needs a decision
 
-- **18+ blocking stops when North is off.** Settings says it can't be switched
-  off "not even with the challenge". Either the copy or the behaviour is wrong.
 - **The recent-shares window closes pasted links.** With "everything from the
   last 24 hours" on, a reel from WhatsApp or email no longer opens, though "Allow
   links people send me" says it does. The tests treat this as intended.
