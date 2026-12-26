@@ -85,7 +85,9 @@ can be grouped.
 
 ### 🧹 Site cleanups (no challenge, just less bait)
 - **YouTube**: hide the whole sidebar, home feed, related videos, comments
-  and subscriptions. Topic mode shows only videos matching your topics.
+  and subscriptions. Topic mode shows only videos matching your topics. In
+  fullscreen, scrolling down opens the comments instead of more videos (while
+  comments aren't hidden).
 - **LinkedIn**: hide the Home and My Network nav buttons.
 - **Twitch**: calm homepage, no recommended channels or categories, no
   Browse / Following / For You, no notification bell.
@@ -93,7 +95,7 @@ can be grouped.
 ### ⏰ Schedules and budgets
 - Per-site blocking windows (overnight windows work) and minutes-per-day
   budgets. Time only counts while the tab is active and focused. A nudge fires
-  at 5 minutes left; at zero the site blocks until midnight, and an interrupted
+  at 5 minutes left and at 1; at zero the site blocks until midnight, and an interrupted
   YouTube video resumes where it stopped.
 
 ### 🎯 Focus sessions and lockdown
@@ -150,6 +152,7 @@ src/background.js      Rules engine: navigation guard, schedules, limits,
                        time tracking, focus sessions, lockdown, unlocks, stats
 content/youtube.js     Shorts removal, sidebar/feed/related/comments hiding,
                        automatic theatre mode when related videos are hidden,
+                       comments on scroll in fullscreen,
                        keyword and topic video filtering
 content/instagram.js   Messages-only UI stripping, non-clickable profile grid
 content/dm-items.js    Reads DM threads for shared reels and their send times

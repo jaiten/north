@@ -15,6 +15,15 @@ async function load() {
   $("status-tag").textContent = s.enabled ? "Protection on" : "Protection off";
   $("status-tag").classList.toggle("off", !s.enabled);
   $("enabled-label").textContent = s.enabled ? "Protection on" : "Protection off";
+  // A lockdown holds until its clock runs out, whatever this switch says.
+  const locked = dash.lockdown?.active && dash.lockdown.until > Date.now();
+  $("toggle-enabled").disabled = !!locked;
+  if (locked) {
+    $("toggle-enabled").checked = true;
+    $("status-tag").textContent = "Lockdown on";
+    $("status-tag").classList.remove("off");
+    $("enabled-label").textContent = "Lockdown on, until the timer ends";
+  }
 
   // Stats
   const totalBlocks = Object.values(dash.todayStats.blocks || {}).reduce((a, b) => a + b, 0);
@@ -216,6 +225,9 @@ $("focus-custom").addEventListener("input", e => {
   if (e.target.value) {
     document.querySelectorAll("#focus-card .chip").forEach(c => c.classList.remove("selected"));
     selectedMins = Number(e.target.value);
+  } else {
+    // Emptied again: go back to a length the user can see is selected.
+    document.querySelector('#focus-card .chip[data-mins="25"]').click();
   }
 });
 

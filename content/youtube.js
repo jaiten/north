@@ -1,7 +1,8 @@
 // North — YouTube content script
 // Hides Shorts everywhere, optionally the home feed / related / comments,
 // hides videos whose title or channel matches blocked keywords, and opens the
-// player in theatre mode once the related sidebar is gone.
+// player in theatre mode once the related sidebar is gone. In fullscreen,
+// scrolling down opens the comments instead of YouTube's grid of more videos.
 
 (() => {
   let settings = null;
@@ -64,7 +65,69 @@
       display: none !important;
     }`;
 
-  const COMMENTS_CSS = `ytd-comments#comments { display: none !important; }`;
+  const COMMENTS_CSS = `
+    ytd-comments#comments,
+    ytd-engagement-panel-section-list-renderer[target-id="engagement-panel-comments-section"] {
+      display: none !important;
+    }`;
+
+  // The grid of more videos that slides up when you scroll in fullscreen, and
+  // the strip of it that peeks out above the controls. YouTube lifts the
+  // controls by the peek height, so that goes to zero with it.
+  const FS_GRID_CSS = player => `
+    ${player} .ytp-fullscreen-grid { display: none !important; }
+    ${player} { --ytp-grid-peek-height: 0px !important; }`;
+
+  // YouTube sets display:none on everything around the player in fullscreen,
+  // comments included. While the sheet is open that column is laid out again,
+  // invisible and unclickable, and only the comments show: a panel over the
+  // lower part of the video.
+  const FS_COMMENTS_CSS = `
+    html.north-fs-comments ytd-watch-flexy[fullscreen] :is(#columns, #single-column-container):has(ytd-comments#comments) {
+      display: block !important; position: fixed !important; inset: 0 !important;
+      z-index: 2100 !important; margin: 0 !important; padding: 0 !important;
+      max-width: none !important; min-width: 0 !important;
+      visibility: hidden !important; pointer-events: none !important;
+    }
+    html.north-fs-comments ytd-watch-flexy[fullscreen] #secondary,
+    html.north-fs-comments ytd-watch-flexy[fullscreen] #related { display: none !important; }
+    /* Any of these on a parent would pin the panel to it, not to the screen. */
+    html.north-fs-comments ytd-watch-flexy[fullscreen] :is(#columns, #single-column-container) :has(ytd-comments#comments) {
+      transform: none !important; filter: none !important; contain: none !important;
+      will-change: auto !important; view-transition-name: none !important;
+      overflow: visible !important;
+    }
+    html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments {
+      display: block !important; visibility: visible !important; pointer-events: auto !important;
+      position: fixed !important; left: 50% !important; bottom: 0 !important;
+      width: min(960px, 100vw) !important; height: 68vh !important; margin: 0 0 0 max(-480px, -50vw) !important;
+      box-sizing: border-box !important; padding: 56px 28px 32px !important;
+      overflow-y: auto !important; overscroll-behavior: contain;
+      background: var(--yt-spec-base-background, #0f0f0f);
+      color: var(--yt-spec-text-primary, #f1f1f1);
+      border-radius: 16px 16px 0 0; box-shadow: 0 -12px 48px rgba(0, 0, 0, .5);
+    }
+    #north-fs-bar {
+      position: fixed; z-index: 2101; bottom: calc(68vh - 48px); left: 50%;
+      width: min(960px, 100vw); margin-left: max(-480px, -50vw); height: 48px;
+      box-sizing: border-box; padding: 0 16px 0 28px;
+      display: flex; align-items: center; justify-content: space-between;
+      font: 500 13px/1 Roboto, Arial, sans-serif;
+      color: var(--yt-spec-text-secondary, #aaa);
+      background: var(--yt-spec-base-background, #0f0f0f);
+      border-bottom: 1px solid var(--yt-spec-10-percent-layer, rgba(255, 255, 255, .2));
+      border-radius: 16px 16px 0 0;
+    }
+    #north-fs-bar button {
+      width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer;
+      background: none; color: inherit; font-size: 20px; line-height: 1;
+    }
+    #north-fs-bar button:hover { background: var(--yt-spec-10-percent-layer, rgba(255, 255, 255, .2)); }
+    @media (prefers-reduced-motion: no-preference) {
+      html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments,
+      #north-fs-bar { animation: north-fs-in .22s ease-out; }
+      @keyframes north-fs-in { from { transform: translateY(68vh); } }
+    }`;
 
   // The whole left rail: expanded guide, mini guide and the hamburger that
   // opens them. The top bar (logo, search, account) stays. History, liked
@@ -105,15 +168,24 @@
       display: none !important;
     }`;
 
+  const active = () => !!settings?.enabled && !window.northPaused?.();
+  const fullscreenCommentsOn = () => active() && !settings.youtube?.hideComments &&
+    settings.youtube?.fullscreenComments !== false;
+
   function applyStyles() {
     document.getElementById("north-yt-style")?.remove();
     if (!settings?.enabled || window.northPaused?.()) return;
     let css = "";
-    if (settings.shorts?.enabled || settings.youtube?.blockShorts) css += SHORTS_CSS;
+    if (settings.shorts?.enabled) css += SHORTS_CSS;
     if (settings.youtube?.hideHomeFeed) css += HOME_FEED_CSS;
     else if (settings.youtube?.calmHomeFeed) css += CALM_HOME_CSS;
     if (settings.youtube?.hideRelated) css += RELATED_CSS;
     if (settings.youtube?.hideComments) css += COMMENTS_CSS;
+    // "Hide related" means the grid too. Otherwise it only gives way while the
+    // video plays; at the end it is YouTube's end screen.
+    if (settings.youtube?.hideRelated) css += FS_GRID_CSS(".html5-video-player");
+    else if (fullscreenCommentsOn()) css += FS_GRID_CSS(".html5-video-player:not(.ended-mode)");
+    if (fullscreenCommentsOn()) css += FS_COMMENTS_CSS;
     if (settings.youtube?.hideSubscriptions) css += SUBS_CSS;
     if (settings.youtube?.hideSidebar !== false) css += SIDEBAR_CSS;
     else if (settings.youtube?.hideExplore !== false) css += EXPLORE_CSS;
@@ -181,6 +253,93 @@
     if (!flexy.hasAttribute("theater")) sizeButton.click();
   }
 
+  // --- Fullscreen: scroll down for comments ---------------------------------
+
+  // Enough travel to be a scroll and not a brush of the trackpad.
+  const FS_OPEN_PX = 60;
+  // A flick keeps sending wheel events for a while. One flick should open the
+  // sheet or close it, not both, and not race through the comments either.
+  const FS_SETTLE_MS = 350;
+  // Things in the player that scroll by themselves.
+  const FS_SCROLLERS = ".ytp-popup, .ytp-panel, .ytp-playlist-menu, ytd-live-chat-frame, #chat, " +
+    "ytd-playlist-panel-renderer, ytd-engagement-panel-section-list-renderer, tp-yt-paper-dialog, ytd-popup-container";
+  const fs = { travel: 0, lastWheel: 0, quietUntil: 0 };
+
+  const sheetOpen = () => document.documentElement.classList.contains("north-fs-comments");
+
+  /** The comments, if this video has them (live streams don't). */
+  function commentsEl() {
+    const el = document.querySelector("ytd-watch-flexy[fullscreen] ytd-comments#comments");
+    return el && !el.hidden && document.fullscreenElement?.contains(el) ? el : null;
+  }
+
+  function openSheet(comments) {
+    document.documentElement.classList.add("north-fs-comments");
+    comments.scrollTop = 0;
+    const bar = document.createElement("div");
+    bar.id = "north-fs-bar";
+    const label = document.createElement("span");
+    label.textContent = "Comments. Scroll up to go back to the video.";
+    const close = document.createElement("button");
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Close comments");
+    close.addEventListener("click", closeSheet);
+    bar.append(label, close);
+    document.body.appendChild(bar);
+    fs.quietUntil = Date.now() + FS_SETTLE_MS;
+    // YouTube loads comments when they scroll into view, and in fullscreen
+    // nothing scrolls. This gives its check a nudge.
+    window.dispatchEvent(new Event("scroll"));
+  }
+
+  function closeSheet() {
+    if (!sheetOpen()) return;
+    document.documentElement.classList.remove("north-fs-comments");
+    document.getElementById("north-fs-bar")?.remove();
+    fs.travel = 0;
+    fs.quietUntil = Date.now() + FS_SETTLE_MS;
+  }
+
+  function onWheel(e) {
+    if (!document.fullscreenElement || e.ctrlKey || !active()) return;
+    if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    const comments = fullscreenCommentsOn() ? commentsEl() : null;
+    const inside = !!comments && comments.contains(e.target);
+    if (!inside && e.target.closest?.(FS_SCROLLERS)) return;
+
+    // Without comments to show, YouTube's grid keeps the gesture, unless the
+    // user has asked for no related videos.
+    if (!comments && !settings.youtube?.hideRelated) return;
+    const player = e.target.closest?.("#movie_player");
+    if (!comments && !player) return;
+
+    const swallow = () => { e.preventDefault(); e.stopImmediatePropagation(); };
+    if (!comments) { swallow(); return; }
+
+    // deltaMode 1 counts lines, 2 counts pages.
+    const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
+    const now = Date.now();
+    const newGesture = now - fs.lastWheel > 200;
+    fs.lastWheel = now;
+    if (newGesture) { fs.travel = 0; fs.fromTop = comments.scrollTop <= 0; }
+
+    if (now < fs.quietUntil) { swallow(); return; }
+
+    if (!sheetOpen()) {
+      // The end screen is YouTube's grid, and it's allowed to be there.
+      if (document.querySelector("#movie_player.ended-mode") && !settings.youtube?.hideRelated) return;
+      swallow();
+      fs.travel = dy > 0 ? fs.travel + dy : 0;
+      if (fs.travel >= FS_OPEN_PX) openSheet(comments);
+      return;
+    }
+    // Up from the top closes it, but only if the scroll began at the top:
+    // flicking back up through a thread should stop there.
+    if (dy < 0 && comments.scrollTop <= 0 && fs.fromTop) { swallow(); closeSheet(); return; }
+    // Over the video, the wheel still moves the comments.
+    if (!inside) { swallow(); comments.scrollBy(0, dy); }
+  }
+
   // --- Keyword filtering of video renderers --------------------------------
 
   function keywordList() {
@@ -191,28 +350,48 @@
 
   const RENDERERS = [
     "ytd-rich-item-renderer", "ytd-video-renderer", "ytd-compact-video-renderer",
-    "ytd-grid-video-renderer", "ytd-playlist-renderer", "ytd-radio-renderer"
+    "ytd-grid-video-renderer", "ytd-playlist-renderer", "ytd-radio-renderer",
+    "yt-lockup-view-model"
   ].join(",");
 
+  // Older cards name their parts by id. The current ones (yt-lockup-view-model)
+  // have an <h3> and a metadata block whose first row is the channel.
+  function cardText(el) {
+    const title = el.querySelector("#video-title, h3")?.textContent || "";
+    const channel = el.querySelector(
+      'ytd-channel-name, #channel-name, yt-content-metadata-view-model [class*="metadata-row"]')?.textContent || "";
+    return (title + " " + channel).trim().toLowerCase();
+  }
+
   function filterVideos() {
-    if (!settings?.enabled || window.northPaused?.()) return;
+    if (!active()) return;
     const blockKws = keywordList();
-    const topicMode = settings.youtube?.topicMode &&
-      (settings.youtube?.allowedKeywords || []).length > 0;
     const allowKws = (settings.youtube?.allowedKeywords || []).map(k => k.toLowerCase());
+    const topicMode = settings.youtube?.topicMode && allowKws.length > 0;
     if (!blockKws.length && !topicMode) return;
 
-    for (const el of document.querySelectorAll(`${RENDERERS}:not([data-north-checked])`)) {
-      el.setAttribute("data-north-checked", "1");
-      const title = el.querySelector("#video-title")?.textContent || "";
-      const channel = el.querySelector("ytd-channel-name, #channel-name")?.textContent || "";
-      const text = (title + " " + channel).toLowerCase();
-      if (!text.trim()) continue;
+    for (const el of document.querySelectorAll(RENDERERS)) {
+      // YouTube fills cards in late and reuses them for other videos, so a
+      // card is judged again whenever its text changes.
+      const text = cardText(el);
+      if (!text || judged.get(el) === text) continue;
+      judged.set(el, text);
       const blocked = blockKws.some(k => text.includes(k));
       // Topic mode: in feeds and search, only videos matching your topics survive.
       const offTopic = topicMode && !allowKws.some(k => text.includes(k));
-      if (blocked || offTopic) el.style.setProperty("display", "none", "important");
+      if (blocked || offTopic) {
+        el.setAttribute("data-north-hidden", "");
+        el.style.setProperty("display", "none", "important");
+      } else unhide(el);
     }
+  }
+
+  let judged = new WeakMap(); // card -> the text it was last judged on
+
+  function unhide(el) {
+    if (!el.hasAttribute("data-north-hidden")) return;
+    el.removeAttribute("data-north-hidden");
+    el.style.removeProperty("display");
   }
 
   // --- Wiring ----------------------------------------------------------------
@@ -240,11 +419,14 @@
     start();
     // YouTube SPA navigation
     window.addEventListener("yt-navigate-finish", () => {
-      // re-check unfiltered renderers after navigation re-renders
-      document.querySelectorAll("[data-north-checked]").forEach(el => el.removeAttribute("data-north-checked"));
+      closeSheet(); // autoplay moved on to a video with its own comments
       theatreTried = false;
       onMutate();
     });
+
+    // Capture, on window: ahead of the player, which would open its grid.
+    window.addEventListener("wheel", onWheel, { capture: true, passive: false });
+    document.addEventListener("fullscreenchange", () => { if (!document.fullscreenElement) closeSheet(); });
 
     // A back/forward-cache restore can resurrect a page that should be
     // blocked. A fresh load puts it back through the rules.
@@ -269,10 +451,9 @@
   function refresh() {
     applyStyles();
     theatreTried = false;
-    document.querySelectorAll("[data-north-checked]").forEach(el => {
-      el.removeAttribute("data-north-checked");
-      el.style.removeProperty("display");
-    });
+    if (!fullscreenCommentsOn()) closeSheet();
+    judged = new WeakMap();
+    document.querySelectorAll("[data-north-hidden]").forEach(unhide);
     onMutate();
   }
 

@@ -276,6 +276,26 @@ async function load() {
   handleHash();
 }
 
+// The popup, the block page and other settings tabs change things too. Saving
+// writes the whole settings object, so an outdated copy here would undo them.
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "local" || !S) return;
+    if (changes.lockdown) {
+      dash.lockdown = changes.lockdown.newValue;
+      renderLockdown();
+    }
+    if (changes.settings?.newValue) {
+      const same = JSON.stringify(changes.settings.newValue) === JSON.stringify(S);
+      S = changes.settings.newValue;
+      // The welcome screen previews a theme that isn't saved yet.
+      if (!same && $("welcome-backdrop").classList.contains("hidden")) render();
+    }
+  });
+} catch { /* preview environment */ }
+
+const inLockdown = () => !!dash?.lockdown?.active && dash.lockdown.until > Date.now();
+
 function render() {
   // Theme
   northApplyTheme(S.theme || "light");
@@ -302,6 +322,10 @@ function render() {
   $("opt-yt-related").checked = S.youtube.hideRelated;
   $("opt-yt-theatre").checked = S.youtube.theatreMode !== false;
   $("opt-yt-comments").checked = S.youtube.hideComments;
+  // Nothing to scroll to while comments are hidden.
+  $("opt-yt-fs-comments").checked = S.youtube.fullscreenComments !== false && !S.youtube.hideComments;
+  $("opt-yt-fs-comments").disabled = !!S.youtube.hideComments;
+  $("row-yt-fs-comments").classList.toggle("dim", !!S.youtube.hideComments);
   $("opt-yt-subs").checked = S.youtube.hideSubscriptions;
   $("opt-yt-topic").checked = S.youtube.topicMode;
   $("opt-li-tidy").checked = S.linkedin?.tidyNav !== false;
@@ -397,7 +421,7 @@ function renderSites() {
         toast(`${site.pattern} removed.`);
       };
       // Just-added sites come off free — accidental clicks shouldn't cost a challenge.
-      if (Date.now() < (graceUntil["site:" + id] || 0)) { remove(); return; }
+      if (siteIsFree(site)) { remove(); return; }
       gate(`Removing ${site.pattern} from your blocklist makes it fully accessible again.`, remove);
     }));
 }
@@ -416,8 +440,7 @@ async function addSite(pattern) {
   if (!p) { toast("That doesn't look like a domain."); return; }
   if (S.sites.some(s => s.pattern === p)) { toast(`${p} is already on the list.`); return; }
   const id = "s_" + Date.now().toString(36);
-  S.sites.unshift({ id, pattern: p, mode: "always", schedule: [], limitMins: 30 });
-  graceUntil["site:" + id] = Date.now() + SITE_GRACE_MS;
+  S.sites.unshift({ id, pattern: p, mode: "always", schedule: [], limitMins: 30, freeUntil: Date.now() + SITE_GRACE_MS });
   await save();
   renderSites();
 
@@ -456,10 +479,36 @@ document.querySelectorAll(".presets .chip[data-site]").forEach(c =>
 // ---------------------------------------------------------------------------
 
 let editing = null; // working copy
+let editingFree = false; // opened inside the grace window, so saving is free
+
+// Stored with the site, so closing or reloading this page doesn't end it early.
+const siteIsFree = site => Date.now() < (site?.freeUntil || 0);
+
+/**
+ * Every minute of the week a site is blocked by its hours, as a flat array.
+ * Mirrors inSchedule() in src/background.js.
+ */
+function blockedMinutes(site) {
+  const week = new Uint8Array(7 * 1440);
+  if (site.mode === "always") return week.fill(1);
+  if (site.mode !== "schedule") return week;
+  const mins = t => { const [h, m] = (t || "0:0").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+  for (const w of site.schedule || []) {
+    const start = mins(w.start), end = mins(w.end);
+    const length = end > start ? end - start : 1440 - start + end;
+    for (const d of w.days || []) {
+      for (let i = 0; i < length; i++) week[(d * 1440 + start + i) % week.length] = 1;
+    }
+  }
+  return week;
+}
 
 function openEditor(id) {
   const site = S.sites.find(s => s.id === id);
   editing = structuredClone(site);
+  // Judged when the dialog opens. Working out a schedule can easily outlast
+  // the grace window, and that shouldn't turn a new site into a challenge.
+  editingFree = siteIsFree(site);
   $("edit-title").textContent = `Edit ${site.pattern}`;
   renderEditor();
   $("edit-backdrop").classList.remove("hidden");
@@ -541,30 +590,48 @@ function renderWindows() {
 }
 
 document.querySelectorAll("#edit-modes .chip").forEach(c =>
-  c.addEventListener("click", () => { editing.mode = c.dataset.mode; renderEditor(); }));
+  c.addEventListener("click", () => {
+    editing.mode = c.dataset.mode;
+    // Start from something: a schedule with no hours never blocks anything.
+    if (editing.mode === "schedule" && !editing.schedule?.length) addWindow();
+    renderEditor();
+  }));
 
-$("btn-add-window").addEventListener("click", () => {
+function addWindow() {
   editing.schedule = editing.schedule || [];
   editing.schedule.push({ days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" });
-  renderWindows();
-});
+}
+$("btn-add-window").addEventListener("click", () => { addWindow(); renderWindows(); });
 
 $("edit-cancel").addEventListener("click", () => $("edit-backdrop").classList.add("hidden"));
 
 $("edit-save").addEventListener("click", async () => {
   editing.limitMins = Math.max(1, Math.min(600, Number($("edit-limit-mins").value) || 30));
-  const idx = S.sites.findIndex(s => s.id === editing.id);
-  const old = S.sites[idx];
+  const old = S.sites.find(s => s.id === editing.id);
+  if (!old) { // removed from another tab while this was open
+    $("edit-backdrop").classList.add("hidden");
+    return;
+  }
+  if (editing.mode === "schedule") {
+    if ((editing.schedule || []).some(w => !w.start || !w.end)) { toast("Each window needs a start and an end time."); return; }
+    if (!(editing.schedule || []).some(w => w.days?.length)) {
+      toast("Add at least one window with a day selected, or this site would never be blocked.");
+      return;
+    }
+  }
 
-  const strictness = { always: 3, schedule: 2, limit: 1 };
-  const weakening =
-    strictness[editing.mode] < strictness[old.mode] ||
-    (editing.mode === "limit" && old.mode === "limit" && editing.limitMins > old.limitMins) ||
-    (editing.mode === "schedule" && old.mode === "schedule" &&
-      JSON.stringify(editing.schedule) !== JSON.stringify(old.schedule));
+  // Only opening up time that was closed is a weakening. Adding a day or
+  // starting earlier is stricter, and free.
+  let weakening;
+  if (old.mode === "limit") weakening = editing.mode === "limit" && editing.limitMins > old.limitMins;
+  else {
+    const after = blockedMinutes(editing);
+    weakening = blockedMinutes(old).some((on, i) => on && !after[i]);
+  }
 
+  const updated = editing;
   const commit = async () => {
-    S.sites[idx] = editing;
+    S.sites = S.sites.map(s => s.id === updated.id ? updated : s);
     await save();
     $("edit-backdrop").classList.add("hidden");
     renderSites();
@@ -573,8 +640,7 @@ $("edit-save").addEventListener("click", async () => {
 
   // Just-added sites are still in their grace window: picking a softer mode
   // right after adding is free, same as removing a fresh add is.
-  const inGrace = Date.now() < (graceUntil["site:" + editing.id] || 0);
-  if (weakening && !inGrace) {
+  if (weakening && !editingFree) {
     $("edit-backdrop").classList.add("hidden");
     gate(`Loosening the rules for ${old.pattern} gives the old habit a way back in.`, commit);
   } else {
@@ -620,6 +686,7 @@ function renderChipList(elId, arr, onRemove) {
     chip.textContent = kw;
     const x = document.createElement("button");
     x.textContent = "✕";
+    x.setAttribute("aria-label", `Remove ${kw}`);
     x.onclick = () => onRemove(i);
     chip.appendChild(x);
     box.appendChild(chip);
@@ -654,7 +721,7 @@ $("yt-topic-input").addEventListener("keydown", e => { if (e.key === "Enter") ad
 const TOGGLE_GRACE_MS = 10000;
 const SITE_GRACE_MS = 30000;
 const WELCOME_GRACE_MS = 5 * 60e3;
-const graceUntil = {}; // toggle elId / "site:<id>" -> timestamp
+const graceUntil = {}; // toggle elId -> timestamp
 
 // A second, longer-lived allowance: some protections get exactly one free
 // reversal, ever, no timer. These are the ones you can switch on — or accept
@@ -693,6 +760,11 @@ function undoCostNote() {
 
 function bindToggle(elId, get, set, weakenDesc) {
   $(elId).addEventListener("change", async e => {
+    if (elId === "master-enabled" && !e.target.checked && inLockdown()) {
+      e.target.checked = true;
+      toast("Lockdown is running. It holds until its timer ends, even with North off.");
+      return;
+    }
     const turningOff = !e.target.checked && get();
     const inGrace = Date.now() < (graceUntil[elId] || 0);
     // Order matters: the misclick window is free and silent, the one-time pass
@@ -796,13 +868,14 @@ $("opt-yt-home").addEventListener("change", async e => { S.youtube.hideHomeFeed 
 $("opt-yt-calm").addEventListener("change", async e => { S.youtube.calmHomeFeed = e.target.checked; await save(); });
 $("opt-yt-related").addEventListener("change", async e => { S.youtube.hideRelated = e.target.checked; await save(); });
 $("opt-yt-theatre").addEventListener("change", async e => { S.youtube.theatreMode = e.target.checked; await save(); });
-$("opt-yt-comments").addEventListener("change", async e => { S.youtube.hideComments = e.target.checked; await save(); });
+$("opt-yt-comments").addEventListener("change", async e => { S.youtube.hideComments = e.target.checked; await save(); render(); });
+$("opt-yt-fs-comments").addEventListener("change", async e => { S.youtube.fullscreenComments = e.target.checked; await save(); });
 $("opt-yt-subs").addEventListener("change", async e => { S.youtube.hideSubscriptions = e.target.checked; await save(); });
 $("opt-yt-topic").addEventListener("change", async e => {
   S.youtube.topicMode = e.target.checked;
   await save();
   if (e.target.checked && !(S.youtube.allowedKeywords || []).length) {
-    toast("Add a few topics below, or every video will be hidden.");
+    toast("Topic mode is on. Add a topic below to start; until then, nothing is filtered.");
   }
 });
 $("opt-li-tidy").addEventListener("change", async e => {
@@ -1036,14 +1109,18 @@ $("import-file").addEventListener("change", async e => {
     toast("That doesn't look like a North settings file.");
     return;
   }
+  if (inLockdown()) { toast("Lockdown is running. Import again when it ends."); return; }
   const applyImport = async () => {
     // A spent free reversal stays spent: take the union, so importing an older
     // export can't hand the passes back.
     const spent = { ...(S.freeUndoUsed || {}), ...(incoming.freeUndoUsed || {}) };
     S = incoming;
     S.freeUndoUsed = spent;
+    S.sites.forEach(s => { delete s.freeUntil; });
     await save();
-    render();
+    // An older export can lack whole sections. Saving fills them with
+    // defaults, so read it back before drawing anything.
+    await load();
     toast("Settings imported.");
   };
   if (protectionScore(incoming) < protectionScore(S)) {
@@ -1100,7 +1177,9 @@ $("btn-incognito").addEventListener("click", () => {
 // Stats
 // ---------------------------------------------------------------------------
 
-function renderStats() {
+async function renderStats() {
+  // This page can sit open for days; the numbers shouldn't.
+  dash = await chrome.runtime.sendMessage({ type: "getDashboard" });
   const stats = dash.allStats || {};
   const days = [];
   for (let i = 13; i >= 0; i--) {
@@ -1173,6 +1252,10 @@ function handleHash() {
   const m = location.hash.match(/gate=(\w+)/);
   if (!m) return;
   history.replaceState(null, "", location.pathname);
+  if (m[1] === "disable" && inLockdown()) {
+    toast("Lockdown is running. It holds until its timer ends, even with North off.");
+    return;
+  }
   if (m[1] === "disable") {
     gate("Turning North off removes every block, limit and schedule at once.", async () => {
       S.enabled = false;
@@ -1310,13 +1393,13 @@ $("wel-apply").addEventListener("click", async () => {
     const id = "s_" + (Date.now() + i).toString(36);
     // Fresh off the welcome screen, nobody knows yet whether "always" was
     // right. Editing or removing these is free for the first few minutes.
-    graceUntil["site:" + id] = Date.now() + WELCOME_GRACE_MS;
     S.sites.push({
       id,
       pattern,
       mode: welMode,
       schedule: welMode === "schedule" ? [{ days: [1, 2, 3, 4, 5], start: "09:00", end: "17:00" }] : [],
-      limitMins: 30
+      limitMins: 30,
+      freeUntil: Date.now() + WELCOME_GRACE_MS
     });
   });
   S.shorts.enabled = $("wel-shorts").checked;
@@ -1334,6 +1417,9 @@ $("wel-apply").addEventListener("click", async () => {
     $("add-site-input").focus();
   }
 });
+
+// The sidebar showed a hand-written version that had fallen behind.
+try { $("version").textContent = "North v" + chrome.runtime.getManifest().version; } catch { /* preview environment */ }
 
 load();
 checkIncognito();

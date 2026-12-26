@@ -11,7 +11,11 @@
   // Universal third-party recommendation widgets and the homegrown rails news
   // sites bolt onto every article. Scoped to news hosts (via the manifest), so
   // matching on generic class/id fragments is safe enough to be worth it.
+  //
+  // The guard matters: sites also put words like "newsletter" and "trending" on
+  // <body> and page wrappers, and hiding one of those blanks the whole article.
   const NOISE_CSS = `
+    :is(
     /* third-party chum boxes — same everywhere */
     [id*="taboola" i], [class*="taboola" i],
     [id*="outbrain" i], [class*="outbrain" i], [class*="OUTBRAIN" i],
@@ -32,7 +36,8 @@
 
     /* newsletter / subscribe interrupts */
     [class*="newsletter" i], [class*="signup" i][class*="email" i],
-    [class*="subscribe-prompt" i], [class*="piano-" i] {
+    [class*="subscribe-prompt" i], [class*="piano-" i]
+    ):not(html, body, main, article, :has(main, h1)) {
       display: none !important;
     }`;
 

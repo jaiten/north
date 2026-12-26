@@ -187,7 +187,10 @@ async function init() {
   const pack = linePack();
 
   $("headline").textContent = pack.headline;
-  $("subline").textContent = pack[tone][Math.floor(Math.random() * pack[tone].length)];
+  // Re-rendered when a rule changes; keep the line that's already up.
+  if (!pack[tone].includes($("subline").textContent)) {
+    $("subline").textContent = pack[tone][Math.floor(Math.random() * pack[tone].length)];
+  }
 
   // Meta pills: site, attempts today, time spent today
   const pills = [];
@@ -214,6 +217,7 @@ async function init() {
   }
 
   // Unlock availability
+  $("btn-unlock").classList.remove("hidden");
   if (reason === "lockdown") {
     $("btn-unlock").classList.add("hidden");
     const left = Math.max(1, Math.ceil((Number(detail) - Date.now()) / 60e3));
@@ -221,7 +225,7 @@ async function init() {
     $("footnote").textContent = `Lockdown ends in ${h ? h + "h " : ""}${m}m. No unlocks, no exceptions — that was the commitment.`;
   } else if (reason === "shorts") {
     $("btn-unlock").classList.add("hidden");
-    $("footnote").textContent = "Short videos can't be unlocked; that's the point. A reel or short someone sends you still opens — just that one.";
+    $("footnote").textContent = shortsNote(s);
   } else if (reason === "adult") {
     $("btn-unlock").classList.add("hidden");
     $("footnote").textContent = "This category can't be unlocked.";
@@ -232,6 +236,21 @@ async function init() {
   } else {
     $("footnote").textContent = `Unlocking takes a ${formatWait(strict.waitSeconds)} wait and a short journal entry. That's deliberate.`;
   }
+}
+
+/** Why this short video is closed, when it was one somebody shared. */
+function shortsNote(s) {
+  if (detail === "seen") return "You've already opened this one. A shared video opens once.";
+  if (detail === "window") return "Only videos sent to you recently open. If this came in a message, open the conversation first, then the video from there.";
+  if (detail.startsWith("wait:")) {
+    const mins = Math.ceil((Number(detail.slice(5)) - Date.now()) / 60e3);
+    return mins > 0
+      ? `One shared video opens every 10 minutes. This one can open in ${mins} minute${mins === 1 ? "" : "s"}.`
+      : "One shared video opens every 10 minutes. This one can open now: use the link again.";
+  }
+  return s.shorts?.allowSharedLinks
+    ? "Short videos can't be unlocked; that's the point. A reel or short someone sends you still opens — just that one."
+    : "Short videos can't be unlocked; that's the point.";
 }
 
 function esc(s) {
@@ -264,11 +283,19 @@ $("btn-allowed").addEventListener("click", () => {
   if (/^https?:\/\//.test(detail)) location.href = detail;
 });
 
-$("btn-back").addEventListener("click", () => {
-  const places = dash?.settings?.betterPlaces || [];
-  if (places.length) {
-    const p = places[Math.floor(Math.random() * places.length)];
-    location.href = p.url;
+const isBlocked = async (url, keyword) =>
+  chrome.runtime.sendMessage({ type: "checkBlocked", url, keyword }).catch(() => null);
+
+$("btn-back").addEventListener("click", async () => {
+  // In a lockdown only the allowlist loads, so that's where "better" is.
+  const urls = reason === "lockdown"
+    ? (dash?.settings?.lockdownAllow || []).map(p => `https://${p}/`)
+    : (dash?.settings?.betterPlaces || []).map(p => p.url);
+  while (urls.length) {
+    const [url] = urls.splice(Math.floor(Math.random() * urls.length), 1);
+    // A destination can be on the blocklist too. Don't swap one block page for another.
+    if ((await isBlocked(url))?.blocked) continue;
+    location.href = url;
     return;
   }
   if (history.length > 2) {
@@ -420,16 +447,20 @@ const MIN_WORDS = 20;
 let expected = null; // typed phrase/math answer, when that extra is on
 
 // Same bar the background worker enforces: enough words, mostly distinct,
-// and not keyboard mash.
+// and not keyboard mash. Any alphabet counts, and scripts written without
+// spaces count by character. Keep in step with src/background.js.
 function journalWords(note) {
-  return String(note || "").toLowerCase().split(/\s+/).filter(w => /[a-z]/i.test(w));
+  return String(note || "").toLowerCase()
+    .replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu, " $& ")
+    .split(/\s+/).filter(w => /\p{L}/u.test(w));
 }
 function journalNoteOk(note) {
   const words = journalWords(note);
   if (words.length < MIN_WORDS) return false;
   if (new Set(words).size < MIN_WORDS / 2) return false;
-  const withVowels = words.filter(w => /[aeiouy]/i.test(w)).length;
-  return withVowels >= words.length * 0.7;
+  const latin = words.filter(w => /^[\x00-\x7f]+$/.test(w)); // the vowel test only suits these
+  const withVowels = latin.filter(w => /[aeiouy]/.test(w)).length;
+  return withVowels >= latin.length * 0.7;
 }
 
 function showChallenge() {
@@ -460,9 +491,13 @@ function showChallenge() {
   (expected ? $("challenge-input") : $("challenge-why")).focus();
   updateReady();
 
-  // Hide duration options above the strict max
+  // Hide duration options above the strict max, and never leave a hidden one
+  // selected.
+  const max = strict.maxUnlockMinutes || 15;
   document.querySelectorAll("#durations .chip").forEach(c => {
-    if (Number(c.dataset.mins) > (strict.maxUnlockMinutes || 15)) c.classList.add("hidden");
+    const mins = Number(c.dataset.mins);
+    c.classList.toggle("hidden", mins > max);
+    c.classList.toggle("selected", mins === Math.min(10, max));
   });
 }
 
@@ -555,6 +590,47 @@ try {
     const until = changes.pause.newValue?.until || 0;
     if (until > Date.now() && /^https?:\/\//.test(fromUrl)) location.href = fromUrl;
   });
+} catch { /* preview environment */ }
+
+// ---------------------------------------------------------------------------
+// A block that ends while this page is open: a session finishes, the blocked
+// hours are over, the rule is removed. Say so and offer the way back. It's an
+// offer, never an automatic redirect: the end of a focus session shouldn't
+// drop anyone into a feed.
+// ---------------------------------------------------------------------------
+
+let checking = false;
+async function recheck() {
+  if (checking || !$("unlock-card").classList.contains("hidden") || !/^https?:/.test(fromUrl)) return;
+  checking = true;
+  try {
+    const now = await isBlocked(fromUrl, reason === "keyword" ? detail : "");
+    if (!now) return;
+    if (now.blocked) {
+      // Still closed, for a different reason: show that one instead.
+      if (now.page && now.reason !== reason) { location.replace(now.page); return; }
+      $("btn-continue").classList.add("hidden");
+      if (reason !== "shorts") await init();
+      return;
+    }
+    $("headline").textContent = "This one is open again.";
+    $("subline").textContent = "Whatever was holding it closed has ended. Go on if you still want to.";
+    $("footnote").textContent = "";
+    $("btn-unlock").classList.add("hidden");
+    $("btn-allowed").classList.add("hidden");
+    $("btn-continue").classList.remove("hidden");
+    $("btn-back").classList.replace("primary", "ghost");
+  } finally { checking = false; }
+}
+$("btn-continue").addEventListener("click", () => { location.href = fromUrl; });
+
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area === "local" && (changes.settings || changes.focus || changes.lockdown || changes.unlocks)) recheck();
+  });
+  // Schedules, daily limits and midnight change nothing in storage.
+  setInterval(() => { if (!document.hidden) recheck(); }, 30000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) recheck(); });
 } catch { /* preview environment */ }
 
 init();

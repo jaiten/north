@@ -46,7 +46,6 @@ const DEFAULT_SETTINGS = {
   adultBlock: true,           // category block, always on — enforced in saveSettings and evaluate
   keywords: [],               // blocked keywords (URL + page title)
   youtube: {
-    blockShorts: true,
     hideSidebar: true,        // the whole left rail; search stays, direct URLs still work
     hideExplore: true,        // legacy: sidebar Movies & TV, Music, Live links (when sidebar shown)
     hideHomeFeed: false,
@@ -54,6 +53,7 @@ const DEFAULT_SETTINGS = {
     hideRelated: false,
     theatreMode: true,        // with related hidden, open the player wide to fill the gap
     hideComments: false,
+    fullscreenComments: true, // scrolling down in fullscreen opens the comments, not more videos
     hideSubscriptions: false,
     titleKeywords: [],        // hide videos whose title/channel matches
     topicMode: false,         // only show videos matching allowedKeywords
@@ -144,22 +144,60 @@ function inSchedule(scheduleList, d = new Date()) {
   const day = d.getDay();
   const now = minutesNow(d);
   return scheduleList.some(w => {
-    if (!w.days || !w.days.includes(day)) return false;
+    if (!w.days) return false;
     const start = parseHM(w.start), end = parseHM(w.end);
-    if (start <= end) return now >= start && now < end;
-    return now >= start || now < end; // overnight window, e.g. 22:00–06:00
+    if (start < end) return w.days.includes(day) && now >= start && now < end;
+    // Overnight, e.g. 22:00–06:00. The hours after midnight belong to the day
+    // the window opened: Friday's window still holds at 2am on Saturday.
+    // Equal times mean the full 24 hours.
+    return (w.days.includes(day) && now >= start) ||
+      (w.days.includes((day + 6) % 7) && now < end);
   });
 }
+
+// Usage and stats are read, changed and written back. Two of those at once lose
+// one of the writes, so they take turns.
+let writeQueue = Promise.resolve();
+function inTurn(fn) {
+  const run = writeQueue.then(fn);
+  writeQueue = run.catch(() => {});
+  return run;
+}
+
+// The browser stops this worker after about 30 seconds without events, and
+// every variable in this file goes with it. Whatever has to outlive that, but
+// not the browser session, is kept here.
+const session = {
+  async get(key) {
+    try { return (await chrome.storage.session.get(key))[key]; } catch { return undefined; }
+  },
+  async set(key, value) {
+    try { await chrome.storage.session.set({ [key]: value }); } catch { /* unavailable */ }
+  }
+};
 
 // ---------------------------------------------------------------------------
 // Short-form content detection
 // ---------------------------------------------------------------------------
+
+/**
+ * "Copy link" addresses such as instagram.com/share/reel/<token>. They only
+ * redirect to the real item, and the token isn't the item's id, so they pass
+ * through and the address they lead to is the one that gets judged.
+ */
+function isShareRedirect(url) {
+  let u;
+  try { u = new URL(url); } catch { return false; }
+  return (domainMatches(u.hostname, "instagram.com") || domainMatches(u.hostname, "facebook.com")) &&
+    /^\/share\/[^/]/.test(u.pathname);
+}
 
 function isShortForm(url, settings) {
   let u;
   try { u = new URL(url); } catch { return false; }
   const host = u.hostname.replace(/^www\.|^m\./, "");
   const path = u.pathname.toLowerCase();
+  if (isShareRedirect(url)) return false;
 
   if (host.endsWith("youtube.com") && /^\/shorts(\/|$)/.test(path)) return true;
   // A channel's Shorts tab is the same feed under a different address.
@@ -231,6 +269,19 @@ const SPENT_MAX = 300;        // and how many we keep at most
 
 const tabNav = new Map(); // tabId -> { lastUrl, ytTime }
 
+// Where each tab last was decides whether a link came from a conversation, the
+// feed or outside. Losing that when the worker sleeps would lock out a friend's
+// post and let feed shorts through, so it's restored before anything is judged.
+const navReady = session.get("tabUrls").then(urls => {
+  for (const [id, lastUrl] of Object.entries(urls || {})) {
+    if (!tabNav.has(Number(id))) tabNav.set(Number(id), { lastUrl });
+  }
+});
+function saveTabUrls() {
+  return session.set("tabUrls", Object.fromEntries(
+    [...tabNav].filter(([, nav]) => nav.lastUrl).map(([id, nav]) => [id, nav.lastUrl])));
+}
+
 let passCache = null;
 async function getPassState() {
   if (!passCache) {
@@ -292,6 +343,7 @@ function shortFormItem(url) {
   let u;
   try { u = new URL(url); } catch { return null; }
   if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+  if (isShareRedirect(url)) return null;
   const host = u.hostname;
   const path = u.pathname;
   let m;
@@ -383,7 +435,12 @@ async function recentSentItems(settings) {
     .map(([id, v]) => ({ id, ...v }));
 }
 
-async function sharePassAllows(tabId, url, settings) {
+/**
+ * `why.code` is filled in when a genuinely shared item is turned away, so the
+ * block page can give the reason: "seen", "window" or "wait:<epoch ms>".
+ */
+async function sharePassAllows(tabId, url, settings, why = {}) {
+  await navReady;
   if (!settings.shorts.allowSharedLinks || tabId == null) return false;
   const item = shortFormItem(url);
   if (!item) return false;
@@ -393,7 +450,9 @@ async function sharePassAllows(tabId, url, settings) {
   if (win) {
     await sentWrite;
     const hit = (await getSentItems())[sentKey(item)];
-    return !!hit && hit.ts >= Date.now() - win;
+    if (hit && hit.ts >= Date.now() - win) return true;
+    why.code = "window";
+    return false;
   }
 
   if (item.kind === "story" || item.kind === "video") return false;
@@ -404,7 +463,7 @@ async function sharePassAllows(tabId, url, settings) {
 
   // One pass per item, ever. A second look at the same reel is a re-watch, and
   // re-watching is how the five-minute pass would become an evening.
-  if (pass.spent[item.id]) return false;
+  if (pass.spent[item.id]) { why.code = "seen"; return false; }
 
   // Where did this navigation come from?
   const prev = tabNav.get(tabId)?.lastUrl;
@@ -427,7 +486,10 @@ async function sharePassAllows(tabId, url, settings) {
   // something at once open as several items; everything else shares one lane.
   const cooldown = GRANT_COOLDOWN_MINUTES * 60e3;
   const lastForSource = thread ? (pass.threads[thread] || 0) : (pass.lastGrant || 0);
-  if (Date.now() - lastForSource < cooldown) return false;
+  if (Date.now() - lastForSource < cooldown) {
+    why.code = `wait:${lastForSource + cooldown}`;
+    return false;
+  }
 
   for (const k of Object.keys(pass.items)) {
     if (pass.items[k] < Date.now()) delete pass.items[k];
@@ -536,6 +598,7 @@ function messagesOnlyVerdict(url, settings) {
     // Whole path segments only: "/i" is X's settings area, not every handle
     // that happens to start with an i.
     if (site.allow.some(p => path === p || path.startsWith(p + "/"))) return null; // allowed
+    if (settings.shorts.allowSharedLinks && isShareRedirect(url)) return null; // judged where it lands
     if (settings.profiles?.allow && isProfilePath(key, u)) return null;
     return { block: true, site: site.host, home: site.home };
   }
@@ -671,7 +734,10 @@ async function getFocus() {
 async function evaluate(url, { title = "", tabId = null } = {}) {
   if (!/^https?:/i.test(url)) return null;
   const settings = await getSettings();
-  if (!settings.enabled) return null;
+  // A lockdown outranks the master switch: it has no off switch, and turning
+  // North off would be one.
+  const lockdown = await getLockdown();
+  if (!settings.enabled && !lockdown.active) return null;
 
   const host = hostnameOf(url);
   if (!host) return null;
@@ -683,7 +749,6 @@ async function evaluate(url, { title = "", tabId = null } = {}) {
 
   // 0.5 Lockdown: allowlist or nothing, no unlocks, no shared passes, until
   // the clock runs out. Allowlisted sites still face the normal rules below.
-  const lockdown = await getLockdown();
   if (lockdown.active) {
     const allowed = (settings.lockdownAllow || []).some(p => domainMatches(host, p));
     if (!allowed) return { reason: "lockdown", site: host, detail: String(lockdown.until) };
@@ -702,11 +767,12 @@ async function evaluate(url, { title = "", tabId = null } = {}) {
 
   // An eligible shared item may pass the short-form and DM-only checks.
   // Site rules, keywords and focus still apply.
-  const shared = !focus.active && await sharePassAllows(tabId, url, settings);
+  const why = {};
+  const shared = !focus.active && await sharePassAllows(tabId, url, settings, why);
 
   // 1. Short-form content — never unlockable, by design.
   if (settings.shorts.enabled && !shared && isShortForm(url, settings)) {
-    return { reason: "shorts", site: host };
+    return { reason: "shorts", site: host, detail: why.code };
   }
 
   // 2. Messages-only sites.
@@ -717,7 +783,11 @@ async function evaluate(url, { title = "", tabId = null } = {}) {
   }
 
   // 3. Keyword blocking (URL + title).
-  const haystack = decodeURIComponent(url).toLowerCase() + " " + (title || "").toLowerCase();
+  // A stray "%" makes an address undecodable. That must not throw: an error
+  // here would skip every rule below and let the page load.
+  let address = url;
+  try { address = decodeURIComponent(url.replace(/\+/g, " ")); } catch { /* match it as written */ }
+  const haystack = `${url} ${address}`.toLowerCase() + " " + (title || "").toLowerCase();
   const kw = (settings.keywords || []).find(k => k && haystack.includes(k.toLowerCase()));
   if (kw && !isUnlocked) return { reason: "keyword", site: host, detail: kw };
 
@@ -799,14 +869,22 @@ async function expirePassOnLeave(tabId, url) {
 }
 
 async function enforceOnTab(tabId, url, title = "") {
+  await navReady;
   await expirePassOnLeave(tabId, url);
   const verdict = await evaluate(url, { title, tabId });
   if (!verdict) {
     // Allowed — remember where this tab is, so the shared-link pass can tell
     // "came from a DM / another app" apart from "browsing within the platform".
+    // North's own block page and share redirects aren't places the user came
+    // from; counting them would make a blocked feed item look like an outside
+    // link on the second try.
     const nav = tabNav.get(tabId) || {};
-    nav.lastUrl = url;
-    tabNav.set(tabId, nav);
+    if (nav.lastUrl !== url && !isShareRedirect(url) &&
+        !url.startsWith(chrome.runtime.getURL("pages/blocked.html"))) {
+      nav.lastUrl = url;
+      tabNav.set(tabId, nav);
+      await saveTabUrls();
+    }
     return false;
   }
   const last = recentBlocks.get(tabId);
@@ -822,17 +900,21 @@ async function enforceOnTab(tabId, url, title = "") {
 
 chrome.tabs.onRemoved.addListener(tabId => {
   recentBlocks.delete(tabId);
-  tabNav.delete(tabId);
+  navReady.then(() => { if (tabNav.delete(tabId)) return saveTabUrls(); });
 });
 
 // Links in a DM often open in a new tab, which would otherwise arrive with no
 // history at all and be treated as "pasted from another app". Carrying the
 // conversation over keeps the per-conversation lane honest — and only DM pages
 // are inherited, so nothing else gains a pass it wouldn't have had.
-chrome.tabs.onCreated.addListener(tab => {
+chrome.tabs.onCreated.addListener(async tab => {
   if (tab.openerTabId == null || tab.id == null) return;
+  await navReady;
   const prev = tabNav.get(tab.openerTabId)?.lastUrl;
-  if (prev && dmThreadOf(prev)) tabNav.set(tab.id, { lastUrl: prev });
+  if (prev && dmThreadOf(prev) && !tabNav.has(tab.id)) {
+    tabNav.set(tab.id, { lastUrl: prev });
+    await saveTabUrls();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -856,50 +938,81 @@ chrome.webNavigation.onCommitted.addListener(d => {
 
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url) enforceOnTab(tabId, info.url);
-  if (info.status === "complete" && tab?.url) trackSwitch(tab.url);
+  if (info.url || info.status === "complete" || info.audible !== undefined) {
+    if (tab?.active) trackNow();
+  }
 });
 
 // ---------------------------------------------------------------------------
 // Time tracking (active focused tab only)
 // ---------------------------------------------------------------------------
 
-let tracking = { host: null, since: null };
+// The minute alarm settles the clock at least once a minute, so a longer gap
+// means the computer was asleep. Time asleep isn't time on a site.
+const MAX_TRACK_GAP_S = 90;
 
-async function flushTracking() {
-  if (!tracking.host || !tracking.since) return;
-  const secs = Math.round((Date.now() - tracking.since) / 1000);
-  tracking.since = Date.now();
-  if (secs <= 0 || secs > 6 * 3600) return; // sanity guard
-  const key = dateKey();
-  const { usage = {} } = await chrome.storage.local.get("usage");
-  usage[key] = usage[key] || {};
-  usage[key][tracking.host] = (usage[key][tracking.host] || 0) + secs;
-  await chrome.storage.local.set({ usage });
-}
-
-async function trackSwitch(url) {
-  await flushTracking();
-  const host = url && /^https?:/.test(url) ? hostnameOf(url) : null;
-  tracking = host ? { host, since: Date.now() } : { host: null, since: null };
-}
-
-async function refreshActiveTab() {
+/** The host being looked at right now, or null when nobody is looking. */
+async function attendedHost() {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-    await trackSwitch(tab?.url || null);
-  } catch { /* no window */ }
+    const win = await chrome.windows.getLastFocused();
+    if (!win?.focused) return null;
+    const [tab] = await chrome.tabs.query({ active: true, windowId: win.id });
+    if (!tab?.url || !/^https?:/.test(tab.url)) return null;
+    // Watching a video looks idle: no mouse, no keys. If the tab is playing
+    // sound, someone is still there.
+    const state = await chrome.idle.queryState(IDLE_SECONDS);
+    if (state === "locked" || (state === "idle" && !tab.audible)) return null;
+    return hostnameOf(tab.url) || null;
+  } catch { return null; } // no window
 }
 
-chrome.tabs.onActivated.addListener(refreshActiveTab);
-chrome.windows.onFocusChanged.addListener(winId => {
-  if (winId === chrome.windows.WINDOW_ID_NONE) trackSwitch(null);
-  else refreshActiveTab();
+/**
+ * Credit the time since the last call to the site that was open, then note
+ * what is open now. Runs on every tab, window and idle change, and on the
+ * minute alarm. The running entry lives in session storage because the worker
+ * is usually stopped between two of those.
+ */
+function trackNow() {
+  return inTurn(async () => {
+    const open = await session.get("tracking");
+    const now = Date.now();
+    const host = await attendedHost();
+    await session.set("tracking", host ? { host, since: now } : null);
+    if (!open?.host) return;
+    const secs = Math.min(MAX_TRACK_GAP_S, Math.round((now - open.since) / 1000));
+    if (secs <= 0) {
+      // Keep fractions of a second, or a burst of events would drop them all.
+      if (host === open.host) await session.set("tracking", open);
+      return;
+    }
+    const key = dateKey();
+    const { usage = {} } = await chrome.storage.local.get("usage");
+    usage[key] = usage[key] || {};
+    usage[key][open.host] = (usage[key][open.host] || 0) + secs;
+    await chrome.storage.local.set({ usage });
+  });
+}
+
+/**
+ * Coming back to a tab puts it through the rules again. A site can be added,
+ * or its hours can start, while the tab sits in the background.
+ */
+async function onLook(tab) {
+  await trackNow();
+  if (tab?.id != null && /^https?:/.test(tab.url || "")) await enforceOnTab(tab.id, tab.url, tab.title);
+}
+
+chrome.tabs.onActivated.addListener(async ({ tabId }) => {
+  onLook(await chrome.tabs.get(tabId).catch(() => null));
 });
-chrome.idle.setDetectionInterval(120);
-chrome.idle.onStateChanged.addListener(state => {
-  if (state === "active") refreshActiveTab();
-  else trackSwitch(null);
+chrome.windows.onFocusChanged.addListener(async windowId => {
+  if (windowId === chrome.windows.WINDOW_ID_NONE) { trackNow(); return; }
+  const [tab] = await chrome.tabs.query({ active: true, windowId }).catch(() => []);
+  onLook(tab);
 });
+const IDLE_SECONDS = 120;
+chrome.idle.setDetectionInterval(IDLE_SECONDS);
+chrome.idle.onStateChanged.addListener(() => trackNow());
 
 // ---------------------------------------------------------------------------
 // Alarms: minute tick (limit enforcement + nudges), midnight cleanup
@@ -937,7 +1050,7 @@ async function updateUninstallUrl() {
 
 chrome.alarms.onAlarm.addListener(async alarm => {
   if (alarm.name === "tick") {
-    await flushTracking();
+    await trackNow();
     await updateUninstallUrl();
     // A pause that expired while the worker was asleep still has to be closed
     // out, so the tabs get swept even if the alarm never fired.
@@ -956,17 +1069,21 @@ async function enforceLimitsOnActiveTab() {
   try { [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true }); } catch { return; }
   if (!tab?.url || !/^https?:/.test(tab.url)) return;
 
-  const blocked = await enforceOnTab(tab.id, tab.url);
+  const blocked = await enforceOnTab(tab.id, tab.url, tab.title);
   if (blocked) return;
 
-  // Nudge when a limited site is nearly out of time.
+  // Nudge when a limited site is nearly out of time: at five minutes and at
+  // one. Every minute in between would be nagging.
   const settings = await getSettings();
   const host = hostnameOf(tab.url);
   for (const site of settings.sites || []) {
     if (site.mode !== "limit" || !site.limitMins || !domainMatches(host, site.pattern)) continue;
     const used = await getUsageSecondsToday(site.pattern);
     const leftMin = Math.ceil((site.limitMins * 60 - used) / 60);
-    if (leftMin > 0 && leftMin <= 5 && settings.buddy.enabled) {
+    if ((leftMin === 5 || leftMin === 1) && settings.buddy.enabled) {
+      const nudge = `${dateKey()} ${site.pattern} ${leftMin}`;
+      if (await session.get("lastNudge") === nudge) continue;
+      await session.set("lastNudge", nudge);
       sendNudge(tab.id, `${leftMin} minute${leftMin === 1 ? "" : "s"} left on ${site.pattern} today. Make it count, then head back.`);
     }
   }
@@ -976,7 +1093,7 @@ function sendNudge(tabId, text) {
   chrome.tabs.sendMessage(tabId, { type: "north-nudge", text }).catch(() => {});
 }
 
-async function pruneOldData() {
+const pruneOldData = () => inTurn(async () => {
   const cutoff = new Date(Date.now() - 30 * 86400e3);
   const { usage = {}, stats = {} } = await chrome.storage.local.get(["usage", "stats"]);
   let dirty = false;
@@ -991,26 +1108,27 @@ async function pruneOldData() {
     if (until < Date.now()) { delete unlocks[d]; dirty = true; }
   }
   if (dirty) await chrome.storage.local.set({ usage, stats, unlocks });
-}
+});
 
 // ---------------------------------------------------------------------------
 // Stats
 // ---------------------------------------------------------------------------
 
-async function recordBlock(domain) {
+/** Change today's stats entry in place. */
+const updateTodayStats = change => inTurn(async () => {
   const key = dateKey();
   const { stats = {} } = await chrome.storage.local.get("stats");
   stats[key] = stats[key] || { blocks: {}, focusMinutes: 0, unlocks: 0 };
-  stats[key].blocks[domain] = (stats[key].blocks[domain] || 0) + 1;
+  change(stats[key]);
   await chrome.storage.local.set({ stats });
-}
+});
+
+const recordBlock = domain => updateTodayStats(today => {
+  today.blocks[domain] = (today.blocks[domain] || 0) + 1;
+});
 
 async function recordUnlock(domain, minutes, note) {
-  const key = dateKey();
-  const { stats = {} } = await chrome.storage.local.get("stats");
-  stats[key] = stats[key] || { blocks: {}, focusMinutes: 0, unlocks: 0 };
-  stats[key].unlocks += 1;
-  await chrome.storage.local.set({ stats });
+  await updateTodayStats(today => { today.unlocks += 1; });
   // The unlock journal: their own words, kept so they can re-read them later.
   if (note) {
     const { journal = [] } = await chrome.storage.local.get("journal");
@@ -1024,13 +1142,21 @@ async function recordUnlock(domain, minutes, note) {
 // enough words, mostly distinct, and not keyboard mash.
 const JOURNAL_MIN_WORDS = 20;
 
+// Words in any alphabet. Scripts written without spaces count by character.
+// Keep in step with pages/blocked.js.
+function journalWords(note) {
+  return String(note || "").toLowerCase()
+    .replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/gu, " $& ")
+    .split(/\s+/).filter(w => /\p{L}/u.test(w));
+}
+
 function journalNoteOk(note) {
-  const words = String(note || "").toLowerCase().split(/\s+/).filter(w => /[a-z]/i.test(w));
+  const words = journalWords(note);
   if (words.length < JOURNAL_MIN_WORDS) return false;
-  const unique = new Set(words);
-  if (unique.size < JOURNAL_MIN_WORDS / 2) return false;          // "i need it i need it…"
-  const withVowels = words.filter(w => /[aeiouy]/i.test(w)).length;
-  return withVowels >= words.length * 0.7;                        // "sdfk jhgf dkfj…"
+  if (new Set(words).size < JOURNAL_MIN_WORDS / 2) return false;  // "i need it i need it…"
+  const latin = words.filter(w => /^[\x00-\x7f]+$/.test(w));      // the vowel test only suits these
+  const withVowels = latin.filter(w => /[aeiouy]/.test(w)).length;
+  return withVowels >= latin.length * 0.7;                        // "sdfk jhgf dkfj…"
 }
 
 // ---------------------------------------------------------------------------
@@ -1038,6 +1164,9 @@ function journalNoteOk(note) {
 // ---------------------------------------------------------------------------
 
 async function startFocus(minutes) {
+  // A session with the master switch off would count down and block nothing.
+  const settings = await getSettings();
+  if (!settings.enabled) await saveSettings({ ...settings, enabled: true });
   const focus = { active: true, startedAt: Date.now(), until: Date.now() + minutes * 60e3, minutes };
   cache.focus = focus;
   await chrome.storage.local.set({ focus });
@@ -1047,27 +1176,24 @@ async function startFocus(minutes) {
   for (const t of tabs) enforceOnTab(t.id, t.url);
 }
 
-async function completeFocus() {
-  const focus = cache.focus?.active ? cache.focus : (await chrome.storage.local.get("focus")).focus;
-  if (focus?.active) {
-    const key = dateKey();
-    const { stats = {} } = await chrome.storage.local.get("stats");
-    stats[key] = stats[key] || { blocks: {}, focusMinutes: 0, unlocks: 0 };
-    stats[key].focusMinutes += Math.round((Math.min(Date.now(), focus.until) - focus.startedAt) / 60e3);
-    await chrome.storage.local.set({ stats });
-    const settings = await getSettings();
-    if (settings.buddy.enabled) {
-      chrome.notifications.create({
-        type: "basic",
-        iconUrl: chrome.runtime.getURL("icons/icon128.png"),
-        title: "North: session complete",
-        message: "You stayed with it the whole way through. That's how momentum gets built — one session at a time."
-      });
-    }
-  }
+/** `early` is a session the user cut short: its minutes count, the praise doesn't. */
+async function completeFocus({ early = false } = {}) {
+  const focus = cache.focus ?? (await chrome.storage.local.get("focus")).focus;
+  // The alarm and an open popup both notice the end; only the first one counts.
+  if (!focus?.active || cache.focus?.active === false) return;
   cache.focus = { active: false };
   await chrome.storage.local.set({ focus: { active: false } });
   chrome.alarms.clear("focus-end");
+  await updateTodayStats(today => {
+    today.focusMinutes += Math.round((Math.min(Date.now(), focus.until) - focus.startedAt) / 60e3);
+  });
+  if (early || !(await getSettings()).buddy.enabled) return;
+  chrome.notifications.create({
+    type: "basic",
+    iconUrl: chrome.runtime.getURL("icons/icon128.png"),
+    title: "North: session complete",
+    message: "You stayed with it the whole way through. That's how momentum gets built — one session at a time."
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1142,6 +1268,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       case "saveSettings": {
         const merged = deepMerge(structuredClone(DEFAULT_SETTINGS), msg.settings);
         merged.adultBlock = true; // not negotiable, even via imported settings
+        // The allowlist is fixed for as long as a lockdown runs.
+        if ((await getLockdown()).active) merged.lockdownAllow = (await getSettings()).lockdownAllow;
         await saveSettings(merged);
         sendResponse({ ok: true });
         break;
@@ -1158,7 +1286,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         break;
       }
       case "endFocus": {
-        await completeFocus();
+        await completeFocus({ early: true });
         sendResponse({ ok: true });
         break;
       }
@@ -1231,6 +1359,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch {
           sendResponse({ ok: false });
         }
+        break;
+      }
+      case "checkBlocked": {
+        // From the block page: is this address still blocked, and why? A
+        // keyword can come from a title the page no longer has, so it says
+        // which one it was.
+        const verdict = await evaluate(msg.url || "", { title: msg.keyword || "" });
+        sendResponse({
+          blocked: !!verdict,
+          reason: verdict?.reason || null,
+          page: verdict && !verdict.redirect ? blockedPageUrl(verdict, msg.url) : null
+        });
         break;
       }
       case "getUsageFor": {
