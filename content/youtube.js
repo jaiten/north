@@ -111,38 +111,44 @@
       will-change: auto !important; view-transition-name: none !important;
       overflow: visible !important;
     }
+    /* A strip along the bottom, an eighth of the screen: one or two comments
+       at a time, with the video still in view. */
+    html { --north-fs-h: clamp(108px, 12.5vh, 180px); }
     html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments {
       display: block !important; visibility: visible !important; pointer-events: auto !important;
       position: fixed !important; left: 50% !important; bottom: 0 !important;
-      width: min(960px, 100vw) !important; height: 68vh !important; margin: 0 0 0 max(-480px, -50vw) !important;
-      box-sizing: border-box !important; padding: 56px 28px 32px !important;
-      overflow-y: auto !important; overscroll-behavior: contain;
+      width: min(960px, 100vw) !important; height: var(--north-fs-h) !important; margin: 0 0 0 max(-480px, -50vw) !important;
+      min-height: 0 !important; box-sizing: border-box !important; padding: 12px 56px 12px 20px !important;
+      overflow-y: auto !important; overscroll-behavior: contain; scrollbar-width: none;
       /* Comments load in above the spinner; without this the list opens partway down. */
       overflow-anchor: none !important;
       background: var(--north-fs-bg);
       color: var(--north-fs-text);
-      border-radius: 16px 16px 0 0; box-shadow: 0 -12px 48px rgba(0, 0, 0, .5);
+      border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(0, 0, 0, .4);
     }
+    /* Only who said what. Replying, sorting and threads are for the full page. */
+    html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments :is(
+      ytd-comments-header-renderer, ytd-comment-replies-renderer, #replies, #toolbar,
+      ytd-comment-engagement-bar, #action-menu, .thread-hitbox) { display: none !important; }
+    html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments ytd-comment-thread-renderer {
+      margin: 0 0 12px !important; padding: 0 !important;
+    }
+    /* Keep the player's controls and captions above the strip. */
+    html.north-fs-comments #movie_player .ytp-chrome-bottom { bottom: var(--north-fs-h) !important; }
+    html.north-fs-comments #movie_player .caption-window.ytp-caption-window-bottom { margin-bottom: var(--north-fs-h) !important; }
     #north-fs-bar {
-      position: fixed; z-index: 2101; bottom: calc(68vh - 48px); left: 50%;
-      width: min(960px, 100vw); margin-left: max(-480px, -50vw); height: 48px;
-      box-sizing: border-box; padding: 0 16px 0 28px;
-      display: flex; align-items: center; justify-content: space-between;
-      font: 500 13px/1 Roboto, Arial, sans-serif;
-      color: var(--north-fs-dim);
-      background: var(--north-fs-bg);
-      border-bottom: 1px solid var(--north-fs-line);
-      border-radius: 16px 16px 0 0;
+      position: fixed; z-index: 2101; bottom: calc(var(--north-fs-h) - 44px);
+      left: 50%; margin-left: calc(min(480px, 50vw) - 46px);
     }
     #north-fs-bar button {
       width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer;
-      background: none; color: inherit; font-size: 20px; line-height: 1;
+      background: none; color: var(--north-fs-dim); font-size: 20px; line-height: 1;
     }
     #north-fs-bar button:hover { background: var(--north-fs-line); }
     @media (prefers-reduced-motion: no-preference) {
       html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments,
       #north-fs-bar { animation: north-fs-in .22s ease-out; }
-      @keyframes north-fs-in { from { transform: translateY(68vh); } }
+      @keyframes north-fs-in { from { transform: translateY(var(--north-fs-h)); } }
     }`;
 
   // The whole left rail: expanded guide, mini guide and the hamburger that
@@ -297,13 +303,12 @@
     comments.scrollTop = 0;
     const bar = document.createElement("div");
     bar.id = "north-fs-bar";
-    const label = document.createElement("span");
-    label.textContent = "Comments. Scroll up to go back to the video.";
     const close = document.createElement("button");
     close.textContent = "×";
     close.setAttribute("aria-label", "Close comments");
+    close.title = "Close comments (or scroll up)";
     close.addEventListener("click", closeSheet);
-    bar.append(label, close);
+    bar.append(close);
     document.body.appendChild(bar);
     // The rest of the opening flick isn't meant for the comments. YouTube can
     // take a while to lay them out, so the wait starts once they're drawn.
