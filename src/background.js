@@ -288,7 +288,9 @@ let passCache = null;
 async function getPassState() {
   if (!passCache) {
     const { sharePass = {} } = await chrome.storage.local.get("sharePass");
-    passCache = {
+    // Several listeners check the same page at once. They have to share one
+    // copy, or a pass the first one grants is invisible to the next.
+    passCache ||= {
       lastGrant: sharePass.lastGrant || 0,
       items: sharePass.items || {},      // itemId -> pass expiry
       spent: sharePass.spent || {},      // itemId -> when its pass was granted

@@ -163,3 +163,20 @@ test('the weekly summary is opt-in, comes once, and is never stale', async () =>
   await tick(22, 9);                       // back on Tuesday: too late to be news
   assert.equal(weekly(), 1);
 });
+
+test('a pass granted as the worker wakes is seen by every check of that page', async () => {
+  const b = browser({ messagesOnly: { instagram: true } });
+  b.session.tabUrls = { 1: 'https://www.instagram.com/direct/t/1/' };
+  b.start();
+  // The first listener reads the stored passes quickly, the second slowly.
+  const slow = b.worker.chrome.storage.local, get = slow.get;
+  let reads = 0;
+  slow.get = async keys => {
+    const data = await get(keys);
+    if (keys === 'sharePass' && reads++) await new Promise(r => setTimeout(r, 30));
+    return data;
+  };
+  const url = 'https://www.instagram.com/p/PostA/';
+  await Promise.all([b.worker.enforceOnTab(1, url), b.worker.enforceOnTab(1, url)]);
+  assert.equal(b.tab.url, 'https://example.com/', 'never sent to the block page');
+});
