@@ -83,6 +83,20 @@
   // invisible and unclickable, and only the comments show: a panel over the
   // lower part of the video.
   const FS_COMMENTS_CSS = `
+    /* YouTube's own colours, under their current and older names, so the panel
+       always matches the comment text. The last resort follows its theme. */
+    html {
+      --north-fs-bg: var(--yt-sys-color-baseline--base-background, var(--yt-spec-base-background, #fff));
+      --north-fs-text: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary, #0f0f0f));
+      --north-fs-dim: var(--yt-sys-color-baseline--text-secondary, var(--yt-spec-text-secondary, #606060));
+      --north-fs-line: var(--yt-spec-10-percent-layer, rgba(0, 0, 0, .1));
+    }
+    html[dark] {
+      --north-fs-bg: var(--yt-sys-color-baseline--base-background, var(--yt-spec-base-background, #0f0f0f));
+      --north-fs-text: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary, #f1f1f1));
+      --north-fs-dim: var(--yt-sys-color-baseline--text-secondary, var(--yt-spec-text-secondary, #aaa));
+      --north-fs-line: var(--yt-spec-10-percent-layer, rgba(255, 255, 255, .2));
+    }
     html.north-fs-comments ytd-watch-flexy[fullscreen] :is(#columns, #single-column-container):has(ytd-comments#comments) {
       display: block !important; position: fixed !important; inset: 0 !important;
       z-index: 2100 !important; margin: 0 !important; padding: 0 !important;
@@ -103,8 +117,10 @@
       width: min(960px, 100vw) !important; height: 68vh !important; margin: 0 0 0 max(-480px, -50vw) !important;
       box-sizing: border-box !important; padding: 56px 28px 32px !important;
       overflow-y: auto !important; overscroll-behavior: contain;
-      background: var(--yt-spec-base-background, #0f0f0f);
-      color: var(--yt-spec-text-primary, #f1f1f1);
+      /* Comments load in above the spinner; without this the list opens partway down. */
+      overflow-anchor: none !important;
+      background: var(--north-fs-bg);
+      color: var(--north-fs-text);
       border-radius: 16px 16px 0 0; box-shadow: 0 -12px 48px rgba(0, 0, 0, .5);
     }
     #north-fs-bar {
@@ -113,16 +129,16 @@
       box-sizing: border-box; padding: 0 16px 0 28px;
       display: flex; align-items: center; justify-content: space-between;
       font: 500 13px/1 Roboto, Arial, sans-serif;
-      color: var(--yt-spec-text-secondary, #aaa);
-      background: var(--yt-spec-base-background, #0f0f0f);
-      border-bottom: 1px solid var(--yt-spec-10-percent-layer, rgba(255, 255, 255, .2));
+      color: var(--north-fs-dim);
+      background: var(--north-fs-bg);
+      border-bottom: 1px solid var(--north-fs-line);
       border-radius: 16px 16px 0 0;
     }
     #north-fs-bar button {
       width: 36px; height: 36px; border: 0; border-radius: 50%; cursor: pointer;
       background: none; color: inherit; font-size: 20px; line-height: 1;
     }
-    #north-fs-bar button:hover { background: var(--yt-spec-10-percent-layer, rgba(255, 255, 255, .2)); }
+    #north-fs-bar button:hover { background: var(--north-fs-line); }
     @media (prefers-reduced-motion: no-preference) {
       html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments,
       #north-fs-bar { animation: north-fs-in .22s ease-out; }
@@ -222,7 +238,7 @@
     const style = document.createElement("style");
     style.textContent = `
       #north-yt-placeholder { max-width: 460px; margin: 12vh auto; text-align: center;
-        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--yt-spec-text-primary, #f1f1f1); }
+        font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: var(--yt-sys-color-baseline--text-primary, var(--yt-spec-text-primary, ${document.documentElement.hasAttribute("dark") ? "#f1f1f1" : "#0f0f0f"})); }
       #north-yt-placeholder .north-mark { width: 56px; height: 56px; margin: 0 auto 20px;
         display: grid; place-items: center; font-size: 24px; color: #fff;
         border-radius: 16px; background: linear-gradient(150deg,#4e8c6a,#356b52 52%,#24503c); }
