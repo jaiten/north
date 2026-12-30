@@ -276,10 +276,13 @@
   // A flick keeps sending wheel events for a while. One flick should open the
   // sheet or close it, not both, and not race through the comments either.
   const FS_SETTLE_MS = 350;
+  // A trackpad coasts for longer than that. The flick that opened the comments
+  // is ignored to its end, but someone who just keeps scrolling gets through.
+  const FS_COAST_MS = 1500;
   // Things in the player that scroll by themselves.
   const FS_SCROLLERS = ".ytp-popup, .ytp-panel, .ytp-playlist-menu, ytd-live-chat-frame, #chat, " +
     "ytd-playlist-panel-renderer, ytd-engagement-panel-section-list-renderer, tp-yt-paper-dialog, ytd-popup-container";
-  const fs = { travel: 0, lastWheel: 0, quietUntil: 0 };
+  const fs = { travel: 0, lastWheel: 0, quietUntil: 0, coastUntil: 0 };
 
   const sheetOpen = () => document.documentElement.classList.contains("north-fs-comments");
 
@@ -305,6 +308,7 @@
     // The rest of the opening flick isn't meant for the comments. YouTube can
     // take a while to lay them out, so the wait starts once they're drawn.
     fs.quietUntil = Infinity;
+    fs.coastUntil = Date.now() + FS_COAST_MS;
     requestAnimationFrame(() => requestAnimationFrame(() => {
       if (sheetOpen()) fs.quietUntil = Date.now() + FS_SETTLE_MS;
     }));
@@ -318,6 +322,7 @@
     document.documentElement.classList.remove("north-fs-comments");
     document.getElementById("north-fs-bar")?.remove();
     fs.travel = 0;
+    fs.coastUntil = 0;
     fs.quietUntil = Date.now() + FS_SETTLE_MS;
   }
 
@@ -346,7 +351,8 @@
     fs.lastWheel = e.timeStamp;
     if (newGesture) { fs.travel = 0; fs.fromTop = comments.scrollTop <= 0; }
 
-    if (now < fs.quietUntil) { swallow(); return; }
+    if (newGesture) fs.coastUntil = 0;
+    if (now < Math.max(fs.quietUntil, fs.coastUntil)) { swallow(); return; }
 
     if (!sheetOpen()) {
       // The end screen is YouTube's grid, and it's allowed to be there.
