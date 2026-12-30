@@ -43,7 +43,7 @@ and an unlock you have to mean."
 
 North blocks everything you don't need to see, short-form videos, distracting sites and keywords, with schedules, daily limits, and an unlock you have to mean. Free forever, with no account and no tracking.
 
-Most blockers paywall the features that actually work, then switch off in two clicks the moment you are tempted. North gives every feature away free, and turning a protection off takes a wait you have to sit through, plus 20 honest words about why. Most urges do not survive the wait.
+Most blockers paywall the features that actually work, then switch off in two clicks the moment you are tempted. North gives every feature away free, and loosening one takes a wait you have to sit through and a challenge. Most urges do not survive the wait. Most settings can be undone once for free, because you should be able to try something before you commit to it.
 
 What North does:
 
@@ -97,4 +97,4 @@ of sites, no feature keywords carried over from the description.
 - alarms: Ends focus sessions, daily limits and timed unlocks when their time is up.
 - idle: Stops counting time towards a daily limit while you are away from the computer.
 - notifications: Tells you when a focus session or a lockdown has finished, and, only if you turn it on, sends one summary on Sunday evening.
-- host permissions: Your rules can cover any site you choose, so North has to be able to check the page you are opening against them. It reads the address and the page title, and nothing else.
+- host permissions: Your rules can cover any site you choose, so North has to be able to check the page you are opening against them. On most sites it reads only the address and the page title. On the social sites it tidies, it also looks for shared links and their send times in the conversation you have open, so that what friends send you can open. All of it stays in your browser.
