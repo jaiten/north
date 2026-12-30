@@ -340,8 +340,10 @@
     // deltaMode 1 counts lines, 2 counts pages.
     const dy = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? window.innerHeight : 1);
     const now = Date.now();
-    const newGesture = now - fs.lastWheel > 200;
-    fs.lastWheel = now;
+    // When it was scrolled, not when a busy page got round to it: otherwise
+    // one flick can look like two.
+    const newGesture = e.timeStamp - fs.lastWheel > 200;
+    fs.lastWheel = e.timeStamp;
     if (newGesture) { fs.travel = 0; fs.fromTop = comments.scrollTop <= 0; }
 
     if (now < fs.quietUntil) { swallow(); return; }
