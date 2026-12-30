@@ -340,7 +340,7 @@ function render() {
     const tag = $("tag-" + elId.replace(/^opt-/, ""));
     if (!tag) continue;
     const free = freeUndoAvailable(elId);
-    tag.textContent = free ? "One free undo" : "Pause to undo";
+    tag.textContent = free ? "One free undo" : tag.dataset.gated || "Pause to undo";
     tag.classList.toggle("free-tag", free);
   }
 
@@ -424,7 +424,7 @@ function renderSites() {
       };
       // Just-added sites come off free — accidental clicks shouldn't cost a challenge.
       if (siteIsFree(site)) { remove(); return; }
-      gate(`Removing ${site.pattern} from your blocklist makes it fully accessible again.`, remove);
+      loosen("sites", `Removing ${site.pattern} from your blocklist makes it fully accessible again.`, remove);
     }));
 }
 
@@ -644,7 +644,7 @@ $("edit-save").addEventListener("click", async () => {
   // right after adding is free, same as removing a fresh add is.
   if (weakening && !editingFree) {
     $("edit-backdrop").classList.add("hidden");
-    gate(`Loosening the rules for ${old.pattern} gives the old habit a way back in.`, commit);
+    loosen("sites", `Loosening the rules for ${old.pattern} gives the old habit a way back in.`, commit);
   } else {
     await commit();
   }
@@ -657,7 +657,7 @@ $("edit-save").addEventListener("click", async () => {
 function renderKeywords() {
   renderChipList("kw-chips", S.keywords, async i => {
     const kw = S.keywords[i];
-    gate(`Removing the keyword "${kw}" lets that content through everywhere.`, async () => {
+    loosen("keywords", `Removing the keyword "${kw}" lets that content through everywhere.`, async () => {
       S.keywords.splice(i, 1);
       await save();
       renderKeywords();
@@ -725,33 +725,45 @@ const SITE_GRACE_MS = 30000;
 const WELCOME_GRACE_MS = 5 * 60e3;
 const graceUntil = {}; // toggle elId -> timestamp
 
-// A second, longer-lived allowance: some protections get exactly one free
-// reversal, ever, no timer. These are the ones you can switch on — or accept
-// from the welcome screen — before you know what they do, and where undoing a
-// mistake shouldn't cost a wait you only agreed to in principle.
+// A second, longer-lived allowance: most settings can be loosened once for
+// free, ever, no timer. You can switch these on, or accept them from the
+// welcome screen, before you know what they do, and undoing a mistake
+// shouldn't cost a wait you only agreed to in principle.
 //
-// Deliberately NOT on this list:
-//   • master protection and strict mode, which govern the friction itself;
-//   • wait time, which prices every other change;
-//   • sites and keywords, where "the first one" would mean "each of them",
-//     because they're per-item — those keep their misclick grace window;
-//   • short videos and TikTok, which North promises are the hard ones.
+// Sites and keywords share one per list. One per item would be no friction at
+// all, since each item only needs removing once.
+//
+// Deliberately NOT here: master protection, strict mode and the wait length.
+// They are the friction, so a free change to one is a free change to all.
 const FREE_FIRST_UNDO = {
+  "opt-shorts": "short videos",
+  "opt-tiktok": "TikTok",
+  "opt-shared-window": "what opens from your messages",
   "opt-mo-instagram": "Instagram messages-only",
   "opt-mo-linkedin": "LinkedIn messages-only",
   "opt-mo-facebook": "Facebook messages-only",
-  "opt-mo-x": "X messages-only"
+  "opt-mo-x": "X messages-only",
+  "opt-profiles": "profiles",
+  "opt-max-unlock": "the longest unlock",
+  "sites": "your blocked sites",
+  "keywords": "your blocked keywords"
 };
 
-function freeUndoAvailable(elId) {
-  return elId in FREE_FIRST_UNDO && !(S.freeUndoUsed || {})[elId];
+function freeUndoAvailable(key) {
+  return key in FREE_FIRST_UNDO && !(S.freeUndoUsed || {})[key];
 }
 
-/** Spend the one-time pass. Persisted, so it doesn't come back next session. */
-async function spendFreeUndo(elId) {
-  S.freeUndoUsed = S.freeUndoUsed || {};
-  S.freeUndoUsed[elId] = true;
-  await save();
+/**
+ * Loosen a protection: free the first time, through the gate after that. With
+ * strict mode off everything is free anyway, so nothing is spent.
+ */
+async function loosen(key, desc, apply) {
+  if (!S.strict?.enabled || !freeUndoAvailable(key)) { gate(desc, apply); return; }
+  // Recorded before the change is saved, so it can't be had twice.
+  S.freeUndoUsed = { ...(S.freeUndoUsed || {}), [key]: true };
+  await apply();
+  render();
+  toast(`Done. That was your one free undo for ${FREE_FIRST_UNDO[key]}. From now on it takes a wait of ${formatWait(S.strict.waitSeconds || 30)} and the challenge.`);
 }
 
 function undoCostNote() {
@@ -769,18 +781,10 @@ function bindToggle(elId, get, set, weakenDesc) {
     }
     const turningOff = !e.target.checked && get();
     const inGrace = Date.now() < (graceUntil[elId] || 0);
-    // Order matters: the misclick window is free and silent, the one-time pass
-    // is free but spent and announced, and everything after that is gated.
-    if (turningOff && weakenDesc && !inGrace && freeUndoAvailable(elId)) {
-      set(false);
-      await spendFreeUndo(elId);
-      render();
-      toast(`${FREE_FIRST_UNDO[elId]} is off. That was your one free reversal for it — turning it off again later takes the wait and the challenge.`);
-      return;
-    }
+    // The misclick window is free and silent. Outside it, loosen() decides.
     if (turningOff && weakenDesc && !inGrace) {
-      e.target.checked = true; // revert until the gate passes
-      gate(weakenDesc, async () => { set(false); await save(); render(); });
+      e.target.checked = true; // revert until it's allowed
+      loosen(elId, weakenDesc, async () => { set(false); await save(); render(); });
     } else {
       if (e.target.checked) {
         graceUntil[elId] = Date.now() + TOGGLE_GRACE_MS;
@@ -840,7 +844,7 @@ $("opt-shared-window").addEventListener("change", async e => {
   };
   if (v > cur) {
     e.target.value = String(cur); // snap back until the gate passes
-    gate(`Opening everything sent to you in ${WINDOW_LABEL[v]} lets more short videos through.`, commit);
+    loosen("opt-shared-window", `Opening everything sent to you in ${WINDOW_LABEL[v]} lets more short videos through.`, commit);
   } else {
     await commit();
   }
@@ -855,7 +859,7 @@ $("opt-profiles").addEventListener("change", async e => {
   };
   if (e.target.checked) {
     e.target.checked = false;
-    gate("Profile pages show what people post, even with the posts themselves closed.", async () => {
+    loosen("opt-profiles", "Profile pages show what people post, even with the posts themselves closed.", async () => {
       await commit(true);
       toast("Profiles open. Their reels, posts and stories still don't.");
     });
@@ -947,7 +951,7 @@ $("opt-max-unlock").addEventListener("change", async e => {
   const v = Number(e.target.value);
   if (v > S.strict.maxUnlockMinutes) {
     e.target.value = String(S.strict.maxUnlockMinutes);
-    gate("Longer unlocks mean longer detours.", async () => {
+    loosen("opt-max-unlock", "Longer unlocks mean longer detours.", async () => {
       S.strict.maxUnlockMinutes = v; await save(); render();
     });
   } else {

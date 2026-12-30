@@ -35,8 +35,8 @@ const DEFAULT_SETTINGS = {
   profiles: { allow: false },
   // Messages-only modes: DMs stay open, the feed disappears (user opts in)
   messagesOnly: { instagram: false, linkedin: false, facebook: false, x: false },
-  // One-time free reversals, keyed by control id. A protection you switched on
-  // before you knew what it did can be switched off once without the wait; the
+  // One-time free reversals, keyed by control id. Most settings can be loosened
+  // once without the wait, sites and keywords once per list; the
   // key is set the moment that pass is spent, and never cleared. Only the
   // controls in FREE_FIRST_UNDO (options.js) are eligible.
   freeUndoUsed: {},

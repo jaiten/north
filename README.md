@@ -25,12 +25,12 @@ can be grouped.
   typed reflection sentence or a multiplication can be stacked on top.
 - Misclicks are cheap: protective toggles get a 10s free undo, fresh site adds
   get 30s, and "pause to undo" tags show exactly which settings cost a challenge.
-- The four messages-only modes additionally carry **one free reversal each**,
-  with no timer and no expiry, because they're the protections people accept
-  before they know what they do. The pass is spent the first time it's used and
+- **One free undo each** for most settings: short videos, TikTok, messages-only,
+  profiles, what opens from messages, and the longest unlock. Blocked sites and
+  keywords get one per list. No timer and no expiry, because people accept
+  these before they know what they do. It's spent the first time it's used and
   recorded in settings, so it doesn't return next session (or via an import).
-  Master protection, strict mode, the wait length, short videos, TikTok, and
-  removing sites or keywords never get one.
+  Master protection, strict mode and the wait length never get one.
 - Temporary unlocks are capped (5/10/15/30 min max, configurable) and counted.
   During a focus session, no unlocks at all.
 - **The one-minute pause**: the popup carries a button that turns every block

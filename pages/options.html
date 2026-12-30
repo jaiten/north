@@ -125,7 +125,7 @@
         <p class="hint">Added by mistake? You have 30 seconds to remove it freely. After that, removing a site takes the unlock challenge.</p>
         </div>
 
-        <div class="list-heading"><h2>Sites you’re making space from</h2><span id="site-count"></span></div>
+        <div class="list-heading"><h2>Sites you’re making space from <span class="undo-tag" id="tag-sites" data-gated="Pause to loosen">Pause to loosen</span></h2><span id="site-count"></span></div>
         <div id="site-list"></div>
         <p class="list-note">Always closed, scheduled hours, or a daily limit. Select Edit to make each rule your own.</p>
       </section>
@@ -138,13 +138,13 @@
         <div class="setting-card">
           <div class="setting-row">
             <div>
-              <h3>Block all short videos <span class="undo-tag">Pause to undo</span></h3>
+              <h3>Block all short videos <span class="undo-tag" id="tag-shorts">Pause to undo</span></h3>
               <p>YouTube Shorts, Instagram Reels, Facebook Reels and Snapchat Spotlight — hidden in feeds and unreachable by URL. <strong>Never unlockable.</strong></p>
             </div>
             <label class="switch"><input type="checkbox" id="opt-shorts"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
-            <div><h3>Treat TikTok as short videos <span class="undo-tag">Pause to undo</span></h3><p>Blocks tiktok.com entirely.</p></div>
+            <div><h3>Treat TikTok as short videos <span class="undo-tag" id="tag-tiktok">Pause to undo</span></h3><p>Blocks tiktok.com entirely.</p></div>
             <label class="switch"><input type="checkbox" id="opt-tiktok"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row">
@@ -152,7 +152,7 @@
             <label class="switch"><input type="checkbox" id="opt-shorts-shared"><span class="track"></span></label>
           </div>
           <div class="setting-row sub-row" id="row-shared-window">
-            <div><h3>What opens from your messages</h3><p>One at a time is the rule above. Or let everything people sent you recently open: reels, shorts, posts and individual Instagram stories with a recent send time open at their own address. Open a conversation to see its recent shares under Sent to you in the popup. Older shares, shares without a readable send time, and the next item in the feed stay blocked. Links from outside your messages still open one at a time. Widening the window takes the challenge; narrowing it is free.</p></div>
+            <div><h3>What opens from your messages <span class="undo-tag" id="tag-shared-window" data-gated="Pause to widen">Pause to widen</span></h3><p>One at a time is the rule above. Or let everything people sent you recently open: reels, shorts, posts and individual Instagram stories with a recent send time open at their own address. Open a conversation to see its recent shares under Sent to you in the popup. Older shares, shares without a readable send time, and the next item in the feed stay blocked. Links from outside your messages still open one at a time. Widening the window takes the challenge; narrowing it is free.</p></div>
             <select id="opt-shared-window" aria-label="Which shared items open">
               <option value="0">One at a time</option>
               <option value="1">Everything from the last hour</option>
@@ -194,7 +194,7 @@
         <div class="setting-card">
           <div class="setting-row">
             <div>
-              <h3>Let me view profiles <span class="undo-tag">Pause to turn on</span></h3>
+              <h3>Let me view profiles <span class="undo-tag" id="tag-profiles" data-gated="Pause to turn on">Pause to turn on</span></h3>
               <p>Open someone's page to see who they are: the bio, the counts, the grid of what they've posted. Their reels, posts and stories still don't open, and the Reels tab is gone. Covers the messages-only sites above, and TikTok account pages while TikTok is blocked. YouTube channel pages already open; their Shorts tab stays closed.</p>
             </div>
             <label class="switch"><input type="checkbox" id="opt-profiles"><span class="track"></span></label>
@@ -306,7 +306,7 @@
         <h1>Filters</h1>
         <p class="lede">Block pages by what they're about, not just where they live.</p>
         <div class="setting-card">
-          <h3 class="card-title">Blocked keywords</h3>
+          <h3 class="card-title">Blocked keywords <span class="undo-tag" id="tag-keywords" data-gated="Pause to remove">Pause to remove</span></h3>
           <p class="card-sub">Any page whose address or title contains one of these is blocked, on every site.</p>
           <div class="kw-add">
             <input type="text" id="kw-input" placeholder="Add a keyword or phrase" aria-label="Add a blocked keyword">
@@ -333,7 +333,7 @@
       <!-- ================= Strictness ================= -->
       <section class="section" id="sec-strict">
         <h1>Pause with <em>intention.</em></h1>
-        <p class="lede">The friction that makes North work. Loosening a protection asks for a short wait and a few honest words first; a "pause to undo" tag marks where that applies.</p>
+        <p class="lede">The friction that makes North work. Loosening a protection asks for a short wait and a few honest words first; a "pause to undo" tag marks where that applies. Most settings can be loosened once for free first.</p>
         <div class="setting-card">
           <div class="setting-row">
             <div><h3>Strict mode <span class="undo-tag">Pause to undo</span></h3><p>Disabling protection, removing sites, raising limits and turning this off all require the challenge.</p></div>
@@ -357,7 +357,7 @@
             </select>
           </div>
           <div class="setting-row sub-row">
-            <div><h3>Maximum unlock length</h3><p>The longest temporary unlock a challenge can grant.</p></div>
+            <div><h3>Maximum unlock length <span class="undo-tag" id="tag-max-unlock" data-gated="Pause to raise">Pause to raise</span></h3><p>The longest temporary unlock a challenge can grant.</p></div>
             <select id="opt-max-unlock">
               <option value="5">5 minutes</option>
               <option value="10">10 minutes</option>
@@ -598,7 +598,7 @@
       <p class="sub" style="text-align:left" id="wel-protect-sub">Now the protections that hold everywhere. You can change any of them later; loosening one just asks for a short pause first.</p>
       <label class="welcome-opt">
         <input type="checkbox" id="wel-shorts" checked>
-        <div><strong>Block all short videos <span class="undo-tag">Pause to undo</span></strong><span>Shorts, Reels, TikTok and Spotlight, as one category. A friend's link still plays.</span></div>
+        <div><strong>Block all short videos <span class="undo-tag free-tag">One free undo</span></strong><span>Shorts, Reels, TikTok and Spotlight, as one category. A friend's link still plays.</span></div>
       </label>
       <label class="welcome-opt locked">
         <input type="checkbox" checked disabled>
@@ -631,7 +631,7 @@
           <button class="chip" data-wtheme="dark" id="wel-dark">Dark</button>
         </div>
       </div>
-      <p class="hint" style="margin:4px 0 0">Nothing here is permanent. "Pause to undo" means switching it off later asks for the wait first, so it's a decision, not a reflex. Anything you untick now is free.</p>
+      <p class="hint" style="margin:4px 0 0">Nothing here is permanent. "One free undo" means you can change your mind once with no wait. "Pause to undo" means switching it off later asks for the wait first, so it's a decision, not a reflex. Anything you untick now is free.</p>
       <div class="actions row">
         <button class="btn ghost" id="wel-back">Back</button>
         <button class="btn primary" id="wel-apply">Start with these</button>
