@@ -1419,12 +1419,10 @@ function welStep(n) {
 
 $("wel-next").addEventListener("click", () => {
   welAddCustom(); // a typed-but-not-added site still counts
-  if (!welPicked().length) {
-    $("wel-site-error").textContent = "Pick at least one, or skip for now. Until something is on the list, focus sessions have nothing to hold.";
-    $("wel-site-error").classList.remove("hidden");
-    return;
-  }
-  welStep(2);
+  // Still there means it isn't a site: stay, so a typo isn't quietly dropped.
+  if ($("wel-site-input").value.trim()) return;
+  $("wel-site-error").classList.add("hidden");
+  welStep(2); // picking nothing is fine, same as skipping
 });
 $("wel-skip").addEventListener("click", () => {
   document.querySelectorAll("#wel-picks .chip.selected").forEach(c => welToggle(c, false));
