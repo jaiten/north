@@ -80,8 +80,8 @@
 
   // YouTube sets display:none on everything around the player in fullscreen,
   // comments included. While the sheet is open that column is laid out again,
-  // invisible and unclickable, and only the comments show: a panel over the
-  // lower part of the video.
+  // invisible and unclickable, and only the comments show: a strip along
+  // the bottom of the video.
   const FS_COMMENTS_CSS = `
     /* YouTube's own colours, under their current and older names, so the panel
        always matches the comment text. The last resort follows its theme. */
@@ -129,12 +129,13 @@
     /* Only who said what. Replying, sorting and threads are for the full page. */
     html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments :is(
       ytd-comments-header-renderer, ytd-comment-replies-renderer, #replies, #toolbar,
-      ytd-comment-engagement-bar, #action-menu, .thread-hitbox) { display: none !important; }
+      ytd-comment-engagement-bar, #action-menu, .threadline, .thread-hitbox) { display: none !important; }
     html.north-fs-comments ytd-watch-flexy[fullscreen] ytd-comments#comments ytd-comment-thread-renderer {
       margin: 0 0 12px !important; padding: 0 !important;
     }
     /* Keep the player's controls and captions above the strip. */
     html.north-fs-comments #movie_player .ytp-chrome-bottom { bottom: var(--north-fs-h) !important; }
+    html.north-fs-comments #movie_player .ytp-fullscreen-quick-actions { display: none !important; }
     html.north-fs-comments #movie_player .caption-window.ytp-caption-window-bottom { margin-bottom: var(--north-fs-h) !important; }
     #north-fs-bar {
       position: fixed; z-index: 2101; bottom: calc(var(--north-fs-h) - 44px);
