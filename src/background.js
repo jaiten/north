@@ -437,6 +437,41 @@ async function recentSentItems(settings) {
     .map(([id, v]) => ({ id, ...v }));
 }
 
+// A shared card with no link on it: the DM page reports when the clicked
+// message was sent, and the item address the same tab opens next, from that
+// conversation and within a few seconds, is recorded with that send time.
+// One click, one item: Instagram's next-item controls get nothing from it.
+const OPEN_GRACE_MS = 5000;
+const pendingOpens = new Map(); // tabId -> { thread, pageUrl, ts, at, item? }
+
+function noteDmOpen(tab, ts, settings) {
+  const thread = dmThreadOf(tab?.url);
+  const now = Date.now();
+  if (tab?.id == null || !thread || thread.endsWith(":inbox") || !Number.isFinite(ts) ||
+      ts > now || ts < now - sharedWindowMs(settings)) return false;
+  pendingOpens.set(tab.id, { thread, pageUrl: tab.url, ts, at: now });
+  return true;
+}
+
+async function claimDmOpen(tabId, url, item) {
+  const prev = tabNav.get(tabId)?.lastUrl;
+  const from = prev ? dmThreadOf(prev) : null;
+  let open = pendingOpens.get(tabId);
+  // Instagram can change the address before the click's report arrives.
+  for (let i = 0; !open && from && !from.endsWith(":inbox") && i < 8; i++) {
+    await new Promise(r => setTimeout(r, 100));
+    open = pendingOpens.get(tabId);
+  }
+  if (!open || Date.now() - open.at > OPEN_GRACE_MS) return false;
+  const key = sentKey(item);
+  // The same navigation is checked by several listeners; the first claims it.
+  if (open.item) return open.item === key;
+  if (open.thread !== from || !open.thread.startsWith(item.platform + ":")) return false;
+  open.item = key;
+  await recordSentItems(open.pageUrl, [{ url, ts: open.ts }]);
+  return true;
+}
+
 /**
  * `why.code` is filled in when a genuinely shared item is turned away, so the
  * block page can give the reason: "seen", "window" or "wait:<epoch ms>".
@@ -453,6 +488,7 @@ async function sharePassAllows(tabId, url, settings, why = {}) {
     await sentWrite;
     const hit = (await getSentItems())[sentKey(item)];
     if (hit && hit.ts >= Date.now() - win) return true;
+    if (await claimDmOpen(tabId, url, item)) return true;
     // From a conversation the window is the whole rule. A link pasted in or
     // opened from another app has no send time to go by, so it falls through
     // to the one-at-a-time lane below.
@@ -904,6 +940,7 @@ async function enforceOnTab(tabId, url, title = "") {
 
 chrome.tabs.onRemoved.addListener(tabId => {
   recentBlocks.delete(tabId);
+  pendingOpens.delete(tabId);
   navReady.then(() => { if (tabNav.delete(tabId)) return saveTabUrls(); });
 });
 
@@ -1464,6 +1501,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const tabs = await staleTabs();
         if (msg.reload) await Promise.all(tabs.map(t => chrome.tabs.reload(t.id).catch(() => {})));
         sendResponse({ count: tabs.length });
+        break;
+      }
+      case "dmOpen": {
+        // From content/dm-items.js: a click on a shared card with no link.
+        const settings = await getSettings();
+        const ok = !!(settings.enabled && settings.shorts.allowSharedLinks && sender.frameId === 0 &&
+          sharedWindowMs(settings) && noteDmOpen(sender.tab, msg.ts, settings));
+        sendResponse({ ok });
         break;
       }
       case "getUsageFor": {
