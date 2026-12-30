@@ -302,7 +302,12 @@
     close.addEventListener("click", closeSheet);
     bar.append(label, close);
     document.body.appendChild(bar);
-    fs.quietUntil = Date.now() + FS_SETTLE_MS;
+    // The rest of the opening flick isn't meant for the comments. YouTube can
+    // take a while to lay them out, so the wait starts once they're drawn.
+    fs.quietUntil = Infinity;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (sheetOpen()) fs.quietUntil = Date.now() + FS_SETTLE_MS;
+    }));
     // YouTube loads comments when they scroll into view, and in fullscreen
     // nothing scrolls. This gives its check a nudge.
     window.dispatchEvent(new Event("scroll"));

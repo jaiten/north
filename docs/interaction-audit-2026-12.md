@@ -65,12 +65,15 @@ probes here stop the worker on purpose. Run the tests with
 - Today's count on the toolbar icon, and an opt-in Sunday summary.
 - Lockdown runs up to 24 hours everywhere it's described.
 
+## Checked on live YouTube (1.6.2, blank profile, light and dark)
+
+Fullscreen comments open, load, load more, and close by scrolling or ×. The
+live page showed what the stand-in couldn't: YouTube had renamed its colour
+variables, leaving the comments dark on dark in its light theme, and the calm
+home message white on white. Both fixed.
+
 ## Not verified
 
-- **Fullscreen comments on live YouTube.** Built from YouTube's own player code
-  and stylesheets and tested on a page using those stylesheets. YouTube showed
-  this environment a bot check, so the finished feature hasn't run on the real
-  site. Check that comments load.
 - Instagram, Facebook, LinkedIn, X and Twitch need a signed-in account, so their
   page layouts weren't checked. That includes the new feed hiding, which was
   tested on stand-in pages. Firefox wasn't run.
