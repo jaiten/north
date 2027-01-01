@@ -29,14 +29,13 @@
       display: none !important;
     }`;
 
-  // Reels mixed into the home feed. Each keeps a thin strip: posts with no
-  // height at all would leave the end of the feed always in view, and
-  // Instagram would go on loading more forever.
+  // Reels mixed into the home feed. Each keeps a single pixel,
+  // so Instagram can still tell where it is in the feed as you scroll.
   const FEED_REELS_CSS = `
     main article:has(a[href*="/reel/"], a[href*="/reels/"]) > * { display: none !important; }
-    main article:has(a[href*="/reel/"], a[href*="/reels/"])::before {
-      content: "Reel hidden by North"; display: block; padding: 18px 16px;
-      font: 13px/1.4 system-ui, sans-serif; opacity: .55;
+    main article:has(a[href*="/reel/"], a[href*="/reels/"]) {
+      min-height: 1px !important; height: 1px !important; margin: 0 !important;
+      padding: 0 !important; border: 0 !important; overflow: hidden !important;
     }`;
 
   // Profiles allowed: the header, bio and grid show, but nothing in the grid
