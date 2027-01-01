@@ -13,7 +13,7 @@ const DAY = [0, 1, 2, 3, 4, 5, 6];
 function browser(settings = {}) {
   const local = { settings }, session = {}, notes = [];
   const tab = { id: 1, active: true, audible: false, url: 'https://example.com/' };
-  const world = { local, session, notes, tab, idle: 'active', focused: true, now: Date.now() };
+  const world = { local, session, notes, tab, idle: 'active', focused: true, now: new Date().setHours(12, 0, 0, 0) }; // noon, so moving the clock stays in one day
   const area = data => ({
     async get(keys) { return structuredClone(Object.fromEntries([keys].flat().filter(k => k in data).map(k => [k, data[k]]))); },
     async set(items) { Object.assign(data, structuredClone(items)); }
